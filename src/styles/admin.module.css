@@ -421,6 +421,43 @@
   flex-shrink: 0;
 }
 
+/* ---- 奖励积分输入 ---- */
+
+.pointsField {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pointsLabel {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.pointsInput {
+  width: 64px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 0.82rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pointsInput:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+.pointsInput:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* ---- 响应式 ---- */
 
 @media (max-width: 768px) {

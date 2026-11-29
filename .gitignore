@@ -40,6 +40,9 @@ SANDBOX.md
 
 # generated preview
 __icon_preview.html
+*-preview.html
+.*-shot.png
+.tmp-run/
 
 # local migration files (applied via Supabase API)
 *.sql

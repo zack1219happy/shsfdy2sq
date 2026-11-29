@@ -121,15 +121,26 @@ export async function fetchRevisionDetail(id: string): Promise<RevisionDetail | 
 
 // ── 批准修订（admin） ──
 
+/**
+ * 批准修订（admin）。
+ * p_points 是给提交者的奖励积分：数据库里和「改页面 + 发通知」同一个事务完成，
+ * 数额 0 表示这次不发；自己审自己的提交也照发。
+ */
 export async function approveWikiRevision(
   revisionId: string,
-  opts?: { title?: string; content?: string; frontmatter?: Record<string, unknown> },
+  opts?: {
+    title?: string
+    content?: string
+    frontmatter?: Record<string, unknown>
+    points?: number
+  },
 ): Promise<boolean> {
   const { data, error } = await supabase.rpc('approve_wiki_revision', {
     p_revision_id: revisionId,
     p_title: opts?.title ?? null,
     p_content: opts?.content ?? null,
     p_frontmatter: opts?.frontmatter ?? null,
+    p_points: opts?.points ?? 0,
   })
   if (error) throw new Error('批准失败: ' + error.message)
   return data as boolean
@@ -258,15 +269,16 @@ export async function fetchPageRequestDetail(id: string): Promise<PageRequestDet
   return (data as PageRequestDetail[])?.[0] ?? null
 }
 
-/** 批准页面请求（admin） */
+/** 批准页面请求（admin）；p_points 为提交者的奖励积分，和建页面 + 发通知同事务 */
 export async function approvePageRequest(
   requestId: string,
-  opts?: { title?: string; content?: string },
+  opts?: { title?: string; content?: string; points?: number },
 ): Promise<boolean> {
   const { data, error } = await supabase.rpc('approve_wiki_page_request', {
     p_request_id: requestId,
     p_title: opts?.title ?? null,
     p_content: opts?.content ?? null,
+    p_points: opts?.points ?? 0,
   })
   if (error) throw new Error('批准失败: ' + error.message)
   return data as boolean

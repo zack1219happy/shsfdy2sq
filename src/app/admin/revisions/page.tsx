@@ -50,6 +50,7 @@ export default function AdminRevisionsPage() {
         fetchList: fetchPendingRevisions,
         fetchDetail: fetchRevisionDetail,
         initDraft: (d) => ({ content: d.content }),
+        defaultPoints: 5,
         onSettled: () => router.replace('/admin/revisions'),
     })
     const { draft: revDraft, setDraft: setRevDraft, comment: revComment, setComment: setRevComment } = revisions
@@ -62,6 +63,7 @@ export default function AdminRevisionsPage() {
         fetchList: fetchPendingPageRequests,
         fetchDetail: fetchPageRequestDetail,
         initDraft: (d) => ({ title: d.title, content: d.content }),
+        defaultPoints: 20,
         onSettled: () => router.replace('/admin/revisions?tab=requests'),
     })
     const { draft: prDraft, setDraft: setPrDraft, comment: prComment, setComment: setPrComment } = requests
@@ -102,13 +104,25 @@ export default function AdminRevisionsPage() {
     }, [])
 
     // ── 操作 ──
+    // 批准、发积分、发通知都在数据库里的同一个事务里完成：
+    // 通过 → 页面更新 + 提交者获得积分 + 站内通知；驳回 → 只发驳回通知（不发积分）
     const approveRevision = () =>
-        revisions.act('approve', (id, d, _c, cur) => approveWikiRevision(id, { content: d.content.trim() || cur.content }))
+        revisions.act('approve', async (id, d, _c, cur, points) => {
+            await approveWikiRevision(id, {
+                content: d.content.trim() || cur.content,
+                points,
+            })
+        })
     const rejectRevision = () =>
         revisions.act('reject', (id, _d, c) => rejectWikiRevision(id, c.trim()))
     const approveRequest = () =>
-        requests.act('approve', (id, d, _c, cur) =>
-            approvePageRequest(id, { title: d.title.trim() || cur.title, content: d.content.trim() || cur.content }))
+        requests.act('approve', async (id, d, _c, cur, points) => {
+            await approvePageRequest(id, {
+                title: d.title.trim() || cur.title,
+                content: d.content.trim() || cur.content,
+                points,
+            })
+        })
     const rejectRequest = () =>
         requests.act('reject', (id, _d, c) => rejectPageRequest(id, c.trim()))
 
@@ -239,6 +253,7 @@ export default function AdminRevisionsPage() {
 
                         <ReviewActionBar
                             comment={revComment} onCommentChange={setRevComment}
+                            points={revisions.points} onPointsChange={revisions.setPoints}
                             onReject={rejectRevision} onApprove={approveRevision}
                             submitting={revisions.submitting}
                         />
@@ -352,6 +367,7 @@ export default function AdminRevisionsPage() {
 
                     <ReviewActionBar
                         comment={prComment} onCommentChange={setPrComment}
+                        points={requests.points} onPointsChange={requests.setPoints}
                         onReject={rejectRequest} onApprove={approveRequest}
                         submitting={requests.submitting}
                     />
@@ -405,10 +421,12 @@ export default function AdminRevisionsPage() {
     }
 }
 
-// ── 底部操作条：反馈意见 + 驳回 + 批准 ──
-function ReviewActionBar({ comment, onCommentChange, onReject, onApprove, submitting }: {
+// ── 底部操作条：反馈意见 + 奖励积分 + 驳回 + 批准 ──
+function ReviewActionBar({ comment, onCommentChange, points, onPointsChange, onReject, onApprove, submitting }: {
     comment: string
     onCommentChange: (v: string) => void
+    points: number
+    onPointsChange: (v: number) => void
     onReject: () => void
     onApprove: () => void
     submitting: boolean
@@ -423,6 +441,23 @@ function ReviewActionBar({ comment, onCommentChange, onReject, onApprove, submit
                 onChange={(e) => onCommentChange(e.target.value)}
                 style={{ flex: 1, fontSize: '0.85rem' }}
             />
+            <label className={styles.pointsField} title="批准后发放给提交者；驳回不发放">
+                <span className={styles.pointsLabel}>奖励积分</span>
+                <input
+                    className={styles.pointsInput}
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step={1}
+                    value={points}
+                    disabled={submitting}
+                    onChange={(e) => {
+                        const raw = e.target.value
+                        const n = raw === '' ? 0 : Math.floor(Number(raw))
+                        onPointsChange(Number.isFinite(n) ? Math.max(0, Math.min(1000, n)) : 0)
+                    }}
+                />
+            </label>
             <button className={`${forumStyles.btn} ${forumStyles.btnOutline}`} onClick={onReject} disabled={submitting}>
                 {submitting ? '处理中…' : '驳回'}
             </button>

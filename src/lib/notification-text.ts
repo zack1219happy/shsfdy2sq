@@ -156,6 +156,11 @@ export function formatNotificationSummary(notification: NotificationSummaryInput
       return `${actor}提交了页面编辑待审核：${message}`
     case 'wiki_page_request_pending':
       return `${actor}申请新建页面待审核：${message}`
+    // 审核结果通知的 excerpt 本身就是「你在页面「X」的编辑已通过审核 ✅，获得 5 积分」，
+    // 由数据库写好，直接展示即可，不需要再加发送人前缀。
+    case 'wiki_review_approved':
+    case 'wiki_review_rejected':
+      return message
     case 'tag_submission_pending':
       return `${actor}申请创建标签：${message}`
     case 'wish_new':
