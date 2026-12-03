@@ -42,6 +42,8 @@ export default function NoticePage() {
         wish_new: '新许愿',
         wiki_revision_pending: '页面编辑审核',
         wiki_page_request_pending: '新建页面审核',
+        wiki_review_approved: '审核通过',
+        wiki_review_rejected: '审核驳回',
         tag_submission_pending: '标签审核',
         user_message: '主页留言',
         mention: '提到你',
@@ -195,6 +197,8 @@ export default function NoticePage() {
             }
             if (n.type === 'wiki_revision_pending') label = '页面编辑审核'
             else if (n.type === 'wiki_page_request_pending') label = '新建页面审核'
+            else if (n.type === 'wiki_review_approved') label = '审核通过'
+            else if (n.type === 'wiki_review_rejected') label = '审核驳回'
             else if (n.type === 'tag_submission_pending') label = '标签审核'
             else if (n.type === 'wish_new') label = '新许愿'
             // 提及标签统一覆盖，避免落到「文章通知」这类兜底文案

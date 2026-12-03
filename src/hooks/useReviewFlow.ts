@@ -19,6 +19,8 @@ interface UseReviewFlowOptions<TItem extends { id: string }, TDetail extends { i
     fetchDetail: (id: string) => Promise<TDetail | null>
     /** 详情加载成功后初始化可编辑草稿 */
     initDraft?: (detail: TDetail) => Partial<ReviewDraft>
+    /** 奖励积分默认值（编辑审核 5、新建页面 20） */
+    defaultPoints?: number
     /** 操作完成后的收尾导航 */
     onSettled: () => void
 }
@@ -30,7 +32,7 @@ interface UseReviewFlowOptions<TItem extends { id: string }, TDetail extends { i
 export function useReviewFlow<TItem extends { id: string }, TDetail extends { id: string }>(
     options: UseReviewFlowOptions<TItem, TDetail>,
 ) {
-    const { active, enabled, selectedId, fetchList, fetchDetail, initDraft, onSettled } = options
+    const { active, enabled, selectedId, fetchList, fetchDetail, initDraft, defaultPoints = 0, onSettled } = options
     const canWork = active && enabled
 
     // ── 列表 ──
@@ -45,6 +47,7 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
     // ── 草稿 / 反馈 / 提交 ──
     const [draft, setDraft] = useState<ReviewDraft>({ title: '', content: '' })
     const [comment, setComment] = useState('')
+    const [points, setPoints] = useState(defaultPoints)
     const [submitting, setSubmitting] = useState(false)
 
     // 渲染期重置：选中项或激活态变化时切回详情加载中（避免 effect 内同步 setState）
@@ -90,11 +93,12 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
             .finally(() => setDetailLoading(false))
     }, [selectedId, canWork, fetchDetail])
 
-    /** 打开某条待审项（清空反馈意见，返回 id 供路由跳转） */
+    /** 打开某条待审项（清空反馈意见、积分回到默认值，返回 id 供路由跳转） */
     const open = useCallback((id: string) => {
         setComment('')
+        setPoints(defaultPoints)
         return id
-    }, [])
+    }, [defaultPoints])
 
     /** 关闭详情回到列表 */
     const close = useCallback(() => {
@@ -104,22 +108,23 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
 
     /**
      * 执行批准/驳回。
-     * runAction 收到 (id, draft, comment, detail)；失败抛错即弹 alert，成功后刷新列表并清场。
+     * runAction 收到 (id, draft, comment, detail, points)；失败抛错即弹 alert，成功后刷新列表并清场。
      */
     const act = useCallback(
         async (
             kind: 'approve' | 'reject',
-            runAction: (id: string, draft: ReviewDraft, comment: string, current: TDetail) => Promise<unknown>,
+            runAction: (id: string, draft: ReviewDraft, comment: string, current: TDetail, points: number) => Promise<unknown>,
         ) => {
             if (!detail || submitting) return
             if (kind === 'reject' && !comment.trim() && !window.confirm('没有填写反馈意见，确定要驳回吗？')) return
             setSubmitting(true)
             try {
-                await runAction(detail.id, draft, comment, detail)
+                await runAction(detail.id, draft, comment, detail, points)
                 const updated = await fetchList()
                 setItems(updated)
                 setDetail(null)
                 setComment('')
+                setPoints(defaultPoints)
                 onSettled()
             } catch (e) {
                 window.alert(
@@ -130,7 +135,7 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
                 setSubmitting(false)
             }
         },
-        [detail, submitting, comment, draft, fetchList, onSettled],
+        [detail, submitting, comment, draft, points, defaultPoints, fetchList, onSettled],
     )
 
     return {
@@ -138,6 +143,7 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
         detail, detailLoading,
         draft, setDraft,
         comment, setComment,
+        points, setPoints,
         submitting,
         open, close, act,
     }

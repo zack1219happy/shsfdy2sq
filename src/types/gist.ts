@@ -85,6 +85,8 @@ export type NotificationType =
     | 'emoji_pack_deleted'
     | 'wiki_revision_pending'
     | 'wiki_page_request_pending'
+    | 'wiki_review_approved'
+    | 'wiki_review_rejected'
     | 'tag_submission_pending'
 
 export interface ForumNotification extends Notification {
@@ -105,7 +107,7 @@ export interface TodayProgress {
 export interface PointsTransaction {
   id: string
   amount: number
-  reason: 'checkin' | 'comment' | 'forum_comment' | 'forum_post' | 'plaza_article' | 'wish_done' | 'purchase' | 'wish_payment' | 'admin_adjust' | 'tip' | 'tag_royalty' | 'benben'
+  reason: 'checkin' | 'comment' | 'forum_comment' | 'forum_post' | 'plaza_article' | 'wish_done' | 'purchase' | 'wish_payment' | 'admin_adjust' | 'tip' | 'tag_royalty' | 'benben' | 'wiki_reward'
   reference_id: string | null
   created_at: string
 }
@@ -124,6 +126,7 @@ export const POINTS_REASON_LABEL: Record<string, string> = {
   tip: '文章打赏',
   tag_royalty: '标签分红',
   benben: '发射犇犇',
+  wiki_reward: '审核奖励',
 }
 
 /* ========== Shop Types — 积分商城 ========== */
