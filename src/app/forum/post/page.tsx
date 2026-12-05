@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
@@ -14,6 +14,7 @@ import CommentSection from '@/components/CommentSection'
 import VisibilityBar from '@/components/VisibilityBar'
 import VisibilityModal from '@/components/VisibilityModal'
 import { PostDetailShell, VoteBar } from '@/components/PostDetail'
+import { useReturnToPrevious } from '@/components/NavigationHistory'
 import { useOptimisticVote } from '@/hooks/useOptimisticVote'
 import type { ForumPost, UserInfo } from '@/types/gist'
 import { formatDate } from '@/lib/forum'
@@ -30,7 +31,7 @@ const MarkdownEditor = dynamic(
 
 export default function ForumPostPage() {
     const searchParams = useSearchParams()
-    const router = useRouter()
+    const goBack = useReturnToPrevious('/forum')
     const postId = searchParams.get('id') || ''
 
     const [post, setPost] = useState<ForumPost | null>(null)
@@ -194,8 +195,8 @@ export default function ForumPostPage() {
                     )}
                     <button
                         className={pd.backBtnIcon}
-                        onClick={editing ? cancelEdit : () => router.push('/forum')}
-                        title={editing ? '取消编辑' : '返回讨论区'}
+                        onClick={editing ? cancelEdit : goBack}
+                        title={editing ? '取消编辑' : '返回'}
                     >
                         <FaIcon name="chevron-left" />
                     </button>

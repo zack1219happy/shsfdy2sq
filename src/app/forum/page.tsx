@@ -4,6 +4,7 @@ import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
+import RememberScroll from '@/components/RememberScroll'
 import { renderMarkdown } from '@/lib/markdown'
 import { getSession } from '@/lib/auth'
 import { fetchForumPosts, fetchLikedPostIds, togglePinForumPost } from '@/lib/api/forum'
@@ -12,6 +13,8 @@ import { formatDate } from '@/lib/forum'
 import { UserName } from '@/components/UserName'
 import styles from '@/styles/forum.module.css'
 
+let cachedForum: { userId: string; posts: ForumPost[]; liked: string[]; tab: string } | null = null
+
 /* ==============================================================
    论坛列表页
    ============================================================== */
@@ -19,9 +22,10 @@ import styles from '@/styles/forum.module.css'
 export default function ForumListPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [posts, setPosts] = useState<ForumPost[]>([])
-  const [likedIds, setLikedIds] = useState<Set<string>>(new Set())
-  const [loadedTab, setLoadedTab] = useState<string | null>(null)
+  const cached = typeof window !== 'undefined' && cachedForum?.userId === getSession()?.userId ? cachedForum : null
+  const [posts, setPosts] = useState<ForumPost[]>(() => cached?.posts ?? [])
+  const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set(cached?.liked ?? []))
+  const [loadedTab, setLoadedTab] = useState<string | null>(() => cached?.tab ?? null)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -38,7 +42,9 @@ export default function ForumListPage() {
       .then(([data, liked]) => {
         if (cancelled) return
         setPosts(data)
-        if (liked.length) setLikedIds(new Set(liked))
+        setLikedIds(new Set(liked))
+        const userId = getSession()?.userId
+        if (userId) cachedForum = { userId, posts: data, liked, tab }
       })
       .catch((e: Error) => { if (!cancelled) setError(e.message) })
       .finally(() => { if (!cancelled) setLoadedTab(tab) })
@@ -76,6 +82,7 @@ export default function ForumListPage() {
 
   return (
     <div className={styles.page}>
+      <RememberScroll pageKey={`forum:${tab}`} ready={!loading} />
       <div className={styles.header}>
         <h2><FaIcon name="comments" /> 讨论区</h2>
         <div className={styles.headerActions}>

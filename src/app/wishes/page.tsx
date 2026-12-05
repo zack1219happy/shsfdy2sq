@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
+import RememberScroll from '@/components/RememberScroll'
 import { fetchAllWishes } from '@/lib/api/wishes'
 import type { WishItem } from '@/types/wishes'
 import { WISH_STATUS_MAP, WISH_TIER_MAP, WISH_TIER_OPTIONS } from '@/types/wishes'
@@ -48,6 +49,7 @@ export default function WishesListPage() {
 
   return (
     <div className={wishStyles.page}>
+      <RememberScroll pageKey={`wishes:${tierFilter ?? ''}`} ready={!loading} />
       <div className={wishStyles.container}>
         <div className={wishStyles.header}>
           <h1>

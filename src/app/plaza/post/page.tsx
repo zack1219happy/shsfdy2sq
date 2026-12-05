@@ -16,6 +16,7 @@ import { loadPinyinInitialsFromDB } from '@/lib/people'
 import TableOfContents from '@/components/TableOfContents'
 import CommentSection from '@/components/CommentSection'
 import { PostDetailShell, VoteBar } from '@/components/PostDetail'
+import { useReturnToPrevious } from '@/components/NavigationHistory'
 import PointsAmountModal from '@/components/PointsAmountModal'
 import ToggleField from '@/components/ToggleField'
 import type { PlazaArticleDetail, PlazaArticleNavigation, PlazaCategory, PlazaAPI } from '@/types/plaza'
@@ -311,6 +312,7 @@ export default function PlazaArticlePage() {
     }, [collectionAuthorId, collectionPrefix, navigation])
 
     const hasCollectionContext = fromCollection || navigation !== null
+    const goBack = useReturnToPrevious(hasCollectionContext ? collectionHref : '/plaza')
 
     const goToNeighbor = useCallback((neighborSlug: string) => {
         if (!navigation) return
@@ -406,8 +408,8 @@ export default function PlazaArticlePage() {
                         )}
                         <button
                             className={pd.backBtnIcon}
-                            onClick={editing ? cancelEdit : () => router.push(hasCollectionContext ? collectionHref : '/plaza')}
-                            title={editing ? '取消编辑' : (hasCollectionContext ? '返回集锦' : '返回列表')}
+                            onClick={editing ? cancelEdit : goBack}
+                            title={editing ? '取消编辑' : '返回'}
                         >
                             <FaIcon name="chevron-left" />
                         </button>

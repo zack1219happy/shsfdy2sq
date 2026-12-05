@@ -8,10 +8,12 @@ import type { ForumPost } from '@/types/gist'
 import type { PlazaFeedItem } from '@/types/plaza'
 import { UUID_RE } from '@/lib/constants'
 import FaIcon from '@/components/FaIcon'
+import RememberScroll from '@/components/RememberScroll'
 import DeferredWikiContent from '@/components/DeferredWikiContent'
 import { UserName } from '@/components/UserName'
 import { createBenben, deleteBenben, fetchBenbenById, fetchBenbenFeed, toggleBenbenLike } from '@/lib/api/benben'
 import { formatDate } from '@/lib/forum'
+import { getSession } from '@/lib/auth'
 import { showWarningToast } from '@/lib/toast'
 import { BENBEN_MAX_LENGTH, type BenbenPost } from '@/types/benben'
 import styles from '@/styles/benben.module.css'
@@ -43,21 +45,35 @@ const FILTERS: {value: HomeFeedFilter; label: string}[] = [
   {value:'all',label:'全部'}, {value:'following',label:'关注'},
   {value:'forum',label:'帖子'}, {value:'plaza',label:'文章'}, {value:'benben',label:'犇犇'},
 ]
+let cachedBenben: { userId: string; posts: BenbenPost[]; cursor: BenbenPost | undefined; hasMore: boolean } | null = null
 
 export default function BenbenSection({forum, plaza, following, relatedLoading, relatedError, onRetry}: Props) {
+  const userId = getSession()?.userId
+  const cached = userId && cachedBenben?.userId === userId ? cachedBenben : null
   const [filter,setFilter] = useState<HomeFeedFilter>('all')
   const [visible,setVisible] = useState(HOME_VISIBLE_SIZE)
   const [draft, setDraft] = useState('')
   const [composerOpen, setComposerOpen] = useState(false)
-  const [posts, setPosts] = useState<BenbenPost[]>([])
-  const [loading, setLoading] = useState(true)
+  const [posts, setPosts] = useState<BenbenPost[]>(() => cached?.posts ?? [])
+  const [loading, setLoading] = useState(() => !cached)
   const [error, setError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
+  const [hasMore, setHasMore] = useState(() => cached?.hasMore ?? false)
   const composerRef = useRef<HTMLDivElement>(null)
-  const cursor = useRef<BenbenPost | undefined>(undefined)
+  const cursor = useRef<BenbenPost | undefined>(cached?.cursor)
   const morePending = useRef(false)
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('benben')) return
+    try {
+      const saved = sessionStorage.getItem('home-feed-filter')
+      if (FILTERS.some(item => item.value === saved)) {
+        const timer = window.setTimeout(() => setFilter(saved as HomeFeedFilter), 0)
+        return () => clearTimeout(timer)
+      }
+    } catch { /* storage unavailable */ }
+  }, [])
 
   /** 首页不该被一个失败的接口刷红，这里失败就安静地显示一行提示 */
   const loadFeed = () =>
@@ -73,6 +89,8 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
         cursor.current = next[next.length - 1]
         setPosts(target && !next.some(post => post.id === target.id) ? [target, ...next] : next)
         setHasMore(next.length === 20)
+        const currentUserId = getSession()?.userId
+        if (currentUserId && !target) cachedBenben = { userId: currentUserId, posts: next, cursor: cursor.current, hasMore: next.length === 20 }
         setError(false)
         if (target) {
           setFilter('benben')
@@ -168,6 +186,7 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
 
   return (
     <section id="benben" className={styles.section}>
+      <RememberScroll pageKey="home" ready={!loading && !relatedLoading} />
       {/* 发射区：默认收起，让动态成为首屏主要内容；草稿保留在组件状态。 */}
       <div className={styles.composeHeader}>
         <button className={styles.composeTrigger} aria-expanded={composerOpen} aria-controls="benben-composer" onClick={() => setComposerOpen(open => !open)}>
@@ -205,7 +224,7 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
       <div className={styles.filters} aria-label="动态分类">
         {FILTERS.map(item => <button key={item.value} aria-pressed={filter === item.value}
           className={filter === item.value ? styles.filterActive : styles.filter}
-          onClick={() => { setFilter(item.value);setVisible(HOME_VISIBLE_SIZE) }}>{item.label}</button>)}
+          onClick={() => { setFilter(item.value);setVisible(HOME_VISIBLE_SIZE); try { sessionStorage.setItem('home-feed-filter', item.value) } catch { /* storage unavailable */ } }}>{item.label}</button>)}
       </div>
       {relatedError.length > 0 && <p className={styles.status}>{relatedError.join('、')}加载失败 <button className={styles.retry} onClick={onRetry}>重试</button></p>}
       {error && <p className={styles.status}>犇犇暂时加载不出来 <button className={styles.retry} onClick={() => {setLoading(true);void loadFeed()}}>重试</button></p>}
@@ -260,8 +279,8 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
             </article>
           )
         })}
-        {filter !== 'benben' && entries.length > visible && <button className={styles.moreButton} onClick={() => setVisible(n => n + HOME_VISIBLE_SIZE)}>展开更多近期动态</button>}
-        {filter === 'benben' && hasMore && <button className={styles.moreButton} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多犇犇'}</button>}
+        {filter !== 'benben' && entries.length > visible && <button data-scroll-load-more className={styles.moreButton} onClick={() => setVisible(n => n + HOME_VISIBLE_SIZE)}>展开更多近期动态</button>}
+        {filter === 'benben' && hasMore && <button data-scroll-load-more className={styles.moreButton} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多犇犇'}</button>}
         {filter !== 'benben' && <div className={styles.feedEnd}>首页展示近期动态 · <Link prefetch={false} href="/forum">完整论坛</Link> · <Link prefetch={false} href="/plaza">完整文章广场</Link> · <button onClick={() => setFilter('benben')}>全部犇犇</button></div>}
       </div>
     </section>

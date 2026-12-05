@@ -20,33 +20,39 @@ import { titleSlugMap } from '@/data/person-registry'
 import { BASE_PATH } from '@/lib/constants'
 import styles from '@/styles/home.module.css'
 
+let cachedHome: { userId: string; posts: ForumPost[]; articles: PlazaFeedItem[]; following: Set<string> } | null = null
+
 export default function HomePage() {
   const [session] = useState(getSession)
-  const [posts, setPosts] = useState<ForumPost[]>([])
-  const [articles, setArticles] = useState<PlazaFeedItem[]>([])
-  const [following, setFollowing] = useState<Set<string>>(new Set())
+  const cached = session && cachedHome?.userId === session.userId ? cachedHome : null
+  const [posts, setPosts] = useState<ForumPost[]>(() => cached?.posts ?? [])
+  const [articles, setArticles] = useState<PlazaFeedItem[]>(() => cached?.articles ?? [])
+  const [following, setFollowing] = useState<Set<string>>(() => cached?.following ?? new Set())
   const [announcement, setAnnouncement] = useState<string | null>(null)
   const [announcementExpanded, setAnnouncementExpanded] = useState(false)
   const [unread, setUnread] = useState<number | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !cached)
   const [failed, setFailed] = useState<string[]>([])
   const [attempt, setAttempt] = useState(0)
   const [randomPages, setRandomPages] = useState<{ title: string; slug: string }[]>([])
 
   useEffect(() => {
     let active = true
+    const next = { userId: session?.userId ?? '', posts: [] as ForumPost[], articles: [] as PlazaFeedItem[], following: new Set<string>() }
     const tasks = [
-      fetchForumPosts().then(rows => { if (active) setPosts([...rows].sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, HOME_PREVIEW_SIZE)) }),
-      fetchPlazaFeed(undefined, undefined, HOME_PREVIEW_SIZE, 0, false, false, 'created_at:desc', true).then(rows => { if (active) setArticles(rows) }),
+      fetchForumPosts().then(rows => { next.posts = [...rows].sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, HOME_PREVIEW_SIZE); if (active) setPosts(next.posts) }),
+      fetchPlazaFeed(undefined, undefined, HOME_PREVIEW_SIZE, 0, false, false, 'created_at:desc', true).then(rows => { next.articles = rows; if (active) setArticles(rows) }),
       (async () => {
         if (!session) return
         const { data, error } = await supabase.rpc('get_user_following', { p_username: session.username })
         if (error) throw error
-        if (active) setFollowing(new Set((data ?? []).map((row: { id: string }) => row.id)))
+        next.following = new Set((data ?? []).map((row: { id: string }) => row.id))
+        if (active) setFollowing(next.following)
       })(),
     ]
     void Promise.allSettled(tasks).then(results => {
       if (!active) return
+      if (session && results.every(result => result.status === 'fulfilled')) cachedHome = next
       setFailed(results.flatMap((r,i) => r.status === 'rejected' ? [['论坛','文章广场','关注'][i]] : []))
       setLoading(false)
     })

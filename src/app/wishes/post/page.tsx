@@ -2,7 +2,7 @@
 
 import { isAdminRole } from '@/lib/permissions'
 import { useEffect, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import { getSession } from '@/lib/auth'
 import type { UserSession } from '@/lib/auth'
@@ -12,6 +12,7 @@ import type { WishItem } from '@/types/wishes'
 import { WISH_STATUS_MAP, WISH_TIER_MAP } from '@/types/wishes'
 import CommentSection from '@/components/CommentSection'
 import WikiContent from '@/components/WikiContent'
+import { useReturnToPrevious } from '@/components/NavigationHistory'
 import { UserName } from '@/components/UserName'
 import { showWarningToast } from '@/lib/toast'
 import { formatDate } from '@/lib/forum'
@@ -50,7 +51,7 @@ const MODEL_LABEL: Record<string, string> = {
 }
 
 export default function WishPostPage() {
-  const router = useRouter()
+  const goBack = useReturnToPrevious('/wishes')
   const searchParams = useSearchParams()
   const id = searchParams.get('id') || ''
 
@@ -152,7 +153,7 @@ export default function WishPostPage() {
                   <FaIcon name="pen" />
                 </button>
               )}
-              <button className={pd.backBtnIcon} onClick={() => router.push('/wishes')} title="返回列表">
+              <button className={pd.backBtnIcon} onClick={goBack} title="返回">
                 <FaIcon name="chevron-left" />
               </button>
             </div>

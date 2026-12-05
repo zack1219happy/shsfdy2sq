@@ -4,6 +4,7 @@ import { getSiteTitle } from '@/lib/navigation'
 import Sidebar from '@/components/Sidebar'
 import FilePad from '@/components/FilePad'
 import AuthGate from '@/components/AuthGate'
+import { NavigationHistory } from '@/components/NavigationHistory'
 import ImageModal from '@/components/ImageModal'
 import { EmojiDialogHost } from '@/components/EmojiDialogHost'
 import ToastProvider from '@/components/ToastProvider'
@@ -47,6 +48,7 @@ export default async function RootLayout({
           <EmojiDialogHost />
 
           <AuthGate>
+          <NavigationHistory />
           <div
             className="content-area"
             style={{

@@ -4,6 +4,7 @@ import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
+import RememberScroll from '@/components/RememberScroll'
 import { renderMarkdown } from '@/lib/markdown'
 import { getSession } from '@/lib/auth'
 import { fetchPlazaCategories, fetchPlazaFeed, type PlazaFeedSort } from '@/lib/api/plaza'
@@ -13,6 +14,7 @@ import { UserName } from '@/components/UserName'
 import styles from '@/styles/forum.module.css'
 
 const PAGE_SIZE = 50
+let cachedPlaza: { key: string; items: PlazaFeedItem[]; hasMore: boolean } | null = null
 
 /* ==============================================================
    广场列表页 — 文章卡片
@@ -23,10 +25,14 @@ const PAGE_SIZE = 50
 export default function PlazaListPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [items, setItems] = useState<PlazaFeedItem[]>([])
-  const [loading, setLoading] = useState(true)
+  const categoryId = searchParams.get('category_id') || null
+  const tab = searchParams.get('my') ? 'my' : searchParams.get('liked') ? 'liked' : 'all'
+  const cacheKey = `${getSession()?.userId ?? ''}:${tab}:${categoryId ?? ''}`
+  const cached = typeof window !== 'undefined' && getSession()?.userId && cachedPlaza?.key === cacheKey ? cachedPlaza : null
+  const [items, setItems] = useState<PlazaFeedItem[]>(() => cached?.items ?? [])
+  const [loading, setLoading] = useState(() => !cached)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
+  const [hasMore, setHasMore] = useState(() => cached?.hasMore ?? false)
   const requestVersion = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -34,9 +40,6 @@ export default function PlazaListPage() {
   const [sort, setSort] = useState<PlazaFeedSort>('created_at:desc')
   const [expandCollections, setExpandCollections] = useState(false)
   const [categories, setCategories] = useState<PlazaCategory[]>([])
-
-  const categoryId = searchParams.get('category_id') || null
-  const tab = searchParams.get('my') ? 'my' : searchParams.get('liked') ? 'liked' : 'all'
 
   // 加载分类（用于显示标题）
   useEffect(() => {
@@ -59,11 +62,11 @@ export default function PlazaListPage() {
     const versionRef = requestVersion
     const version = ++versionRef.current
     const timer = setTimeout(() => {
-      setLoading(true)
+      const currentCache = !searchQuery && sort === 'created_at:desc' && !expandCollections && getSession()?.userId && cachedPlaza?.key === cacheKey ? cachedPlaza : null
+      if (!currentCache) setLoading(true)
       setLoadingMore(false)
       setError(null)
-      setItems([])
-      setHasMore(false)
+      if (!currentCache) { setItems([]); setHasMore(false) }
       fetchPlazaFeed(
         categoryId || undefined,
         searchQuery.trim() || undefined,
@@ -76,14 +79,19 @@ export default function PlazaListPage() {
       )
         .then((data) => {
           if (cancelled) return
-          setItems(data)
-          setHasMore(data.length === PAGE_SIZE)
+          const ids = new Set(data.map(item => item.result_type === 'article' ? `a:${item.id}` : `c:${item.collection_key}`))
+          const merged = currentCache && currentCache.items.length > PAGE_SIZE
+            ? [...data, ...currentCache.items.slice(PAGE_SIZE).filter(item => !ids.has(item.result_type === 'article' ? `a:${item.id}` : `c:${item.collection_key}`))] : data
+          const more = currentCache && currentCache.items.length > PAGE_SIZE ? currentCache.hasMore : data.length === PAGE_SIZE
+          setItems(merged)
+          setHasMore(more)
+          if (!searchQuery && sort === 'created_at:desc' && !expandCollections && getSession()?.userId) cachedPlaza = { key: cacheKey, items: merged, hasMore: more }
         })
         .catch((e: Error) => { if (!cancelled) setError(e.message) })
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 300)
     return () => { cancelled = true; if (versionRef.current === version) versionRef.current++; clearTimeout(timer) }
-  }, [categoryId, tab, searchQuery, sort, expandCollections])
+  }, [categoryId, tab, searchQuery, sort, expandCollections, cacheKey])
 
   const loadMore = async () => {
     if (loadingMore) return
@@ -93,7 +101,9 @@ export default function PlazaListPage() {
     try {
       const data = await fetchPlazaFeed(categoryId || undefined, searchQuery.trim() || undefined, PAGE_SIZE, items.length, tab === 'my', tab === 'liked', sort, expandCollections)
       if (version !== requestVersion.current) return
-      setItems((previous) => [...previous, ...data])
+      const next = [...items, ...data]
+      setItems(next)
+      if (!searchQuery && sort === 'created_at:desc' && !expandCollections && getSession()?.userId) cachedPlaza = { key: cacheKey, items: next, hasMore: data.length === PAGE_SIZE }
       setHasMore(data.length === PAGE_SIZE)
     } catch (e) {
       if (version === requestVersion.current) setError(e instanceof Error ? e.message : '加载更多失败')
@@ -126,6 +136,7 @@ export default function PlazaListPage() {
 
   return (
     <div className={styles.page}>
+      <RememberScroll pageKey={`plaza:${tab}:${categoryId ?? ''}`} ready={!loading} />
       <div className={styles.header}>
         <h2><FaIcon name="newspaper" /> {headerTitle}</h2>
         <div className={styles.headerActions}>
@@ -208,7 +219,7 @@ export default function PlazaListPage() {
           ))}
         </div>
       )}
-      {!loading && hasMore && <button className={`${styles.btn} ${styles.btnOutline}`} disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? '加载中…' : '加载更多'}</button>}
+      {!loading && hasMore && <button data-scroll-load-more className={`${styles.btn} ${styles.btnOutline}`} disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? '加载中…' : '加载更多'}</button>}
     </div>
   )
 }
