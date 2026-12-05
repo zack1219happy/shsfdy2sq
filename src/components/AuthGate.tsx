@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
-import { useRouter } from 'next/navigation'
 import {
   getSession,
   login,
@@ -11,24 +10,17 @@ import {
   type UserSession,
 } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
-import { getUnreadDmCount } from '@/lib/api/dm'
-import { getUnreadCount } from '@/lib/api/notifications'
 import styles from '@/styles/auth.module.css'
-import FaIcon from '@/components/FaIcon'
 import { UserColorProvider } from '@/lib/user-colors'
 import { BASE_PATH } from '@/lib/constants'
-import { UserName } from '@/components/UserName'
-import {
-  useBrowserNotifications,
-  requestNotificationPermission,
-} from '@/lib/useBrowserNotifications'
+import { useBrowserNotifications } from '@/lib/useBrowserNotifications'
 
 /* ==============================================================
    AuthGate — 页面级登录门
 
    包裹整个 wiki 内容区域：
    - 未登录 → 全屏登录界面
-   - 已登录 → 渲染 children + 右上角通知铃铛 + 用户入口
+   - 已登录 → 渲染 children
    ============================================================== */
 
 /** 空订阅：仅用于 SSR/hydration 阶段区分客户端挂载状态 */
@@ -113,12 +105,6 @@ export default function AuthGate({ children }: Props) {
     window.dispatchEvent(new CustomEvent('user-session-changed'))
   }, [])
 
-  const handleLogout = useCallback(() => {
-    clearSession()
-    setSession(null)
-    window.dispatchEvent(new CustomEvent('user-session-changed'))
-  }, [])
-
   // Realtime 订阅 + 浏览器通知（必须在条件 return 之前调用，保障 hooks 顺序）
   useBrowserNotifications(session?.userId ?? null)
 
@@ -127,11 +113,6 @@ export default function AuthGate({ children }: Props) {
 
   return (
     <UserColorProvider>
-      <div style={{ position: 'fixed', top: 12, right: 16, zIndex: 1500, display: 'flex', gap: 6 }}>
-        <DmBadge />
-        <NotificationBadge />
-        <UserBtn session={session} onLogout={handleLogout} />
-      </div>
       {children}
     </UserColorProvider>
   )
@@ -271,120 +252,5 @@ function LoginScreen({
         </div>
       )}
     </div>
-  )
-}
-
-/* ==============================================================
-   DmBadge — 右上角私信入口（独立于通知系统）
-   ============================================================== */
-
-function DmBadge() {
-  const router = useRouter()
-  const [unread, setUnread] = useState(0)
-  // 会话检查完成标记：初始即为 true（首个 effect 不再需要同步 setState）
-  const [sessionChecked] = useState(true)
-
-  useEffect(() => {
-    const s = getSession()
-    if (s) {
-      getUnreadDmCount().then(setUnread).catch(() => {})
-    }
-  }, [])
-
-  // 15 秒轮询未读数
-  useEffect(() => {
-    if (!sessionChecked) return
-    const s = getSession()
-    if (!s) return
-    const interval = setInterval(async () => {
-      try { setUnread(await getUnreadDmCount()) } catch { /* ignore */ }
-    }, 15000)
-    return () => clearInterval(interval)
-  }, [sessionChecked])
-
-  // 新私信事件触发即时刷新
-  useEffect(() => {
-    const h = () => {
-      if (getSession()) {
-        getUnreadDmCount().then(setUnread).catch(() => {})
-      }
-    }
-    window.addEventListener('new-dm', h)
-    return () => window.removeEventListener('new-dm', h)
-  }, [])
-
-  return (
-    <button className={styles.bellBtn} onClick={() => router.push('/dm')} title="私信">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-        <polyline points="22,6 12,13 2,6" />
-      </svg>
-      {unread > 0 && <span className={styles.bellBadge}>{unread > 99 ? '99+' : unread}</span>}
-    </button>
-  )
-}
-
-/* ==============================================================
-   NotificationBadge — 通知铃铛（点击跳转，无下拉面板）
-   ============================================================== */
-
-function NotificationBadge() {
-  const router = useRouter()
-  const [unread, setUnread] = useState(0)
-  // 会话检查完成标记：初始即为 true（首个 effect 不再需要同步 setState）
-  const [sessionChecked] = useState(true)
-
-  useEffect(() => {
-    const s = getSession()
-    if (s) {
-      getUnreadCount().then(setUnread).catch(() => {})
-    }
-  }, [])
-
-  // 15 秒轮询未读数
-  useEffect(() => {
-    if (!sessionChecked) return
-    const s = getSession()
-    if (!s) return
-    const interval = setInterval(async () => {
-      try { setUnread(await getUnreadCount()) } catch { /* ignore */ }
-    }, 15000)
-    return () => clearInterval(interval)
-  }, [sessionChecked])
-
-  // 新通知事件触发即时刷新
-  useEffect(() => {
-    const h = () => {
-      if (getSession()) {
-        getUnreadCount().then(setUnread).catch(() => {})
-      }
-    }
-    window.addEventListener('new-notification', h)
-    return () => window.removeEventListener('new-notification', h)
-  }, [])
-
-  return (
-    <button className={styles.bellBtn} onClick={() => { requestNotificationPermission(); router.push('/notice') }} title="通知">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-        <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-      </svg>
-      {unread > 0 && <span className={styles.bellBadge}>{unread > 99 ? '99+' : unread}</span>}
-    </button>
-  )
-}
-
-/* ==============================================================
-   UserBtn — 右上角用户入口（点击跳转到 /user）
-   ============================================================== */
-
-function UserBtn({ session }: { session: UserSession; onLogout: () => void }) {
-  const router = useRouter()
-
-  return (
-    <button className={styles.userBtn} onClick={() => router.push('/user')} title="账号设置">
-      <FaIcon name="user" />
-      <UserName username={session.username} userId={session.userId} className={styles.userName} hideTags link={false} />
-    </button>
   )
 }

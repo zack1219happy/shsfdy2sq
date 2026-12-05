@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getSession } from '@/lib/auth'
 import { clearAllNotifications, deleteNotifications, fetchNotifications, markNotificationRead } from '@/lib/api/notifications'
@@ -17,6 +17,19 @@ import { showWarningToast } from '@/lib/toast'
 import type { Notification } from '@/lib/api/notifications'
 import styles from '@/styles/auth.module.css'
 
+function subscribePermissionChange(callback: () => void) {
+  window.addEventListener('focus', callback)
+  window.addEventListener('notification-permission-changed', callback)
+  return () => {
+    window.removeEventListener('focus', callback)
+    window.removeEventListener('notification-permission-changed', callback)
+  }
+}
+
+function notificationPermission() {
+  return typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
+}
+
 export default function NoticePage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -26,6 +39,7 @@ export default function NoticePage() {
   const [error, setError] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  const permission = useSyncExternalStore(subscribePermissionChange, notificationPermission, () => 'unsupported')
   // 加载完成时生成一次缓存戳（用于跳转 URL 破缓存），避免在渲染期间调用 Date.now()
   const [cacheBust, setCacheBust] = useState(0)
 
@@ -134,10 +148,29 @@ export default function NoticePage() {
     window.dispatchEvent(new CustomEvent('new-notification'))
   }, [typeFilter])
 
+  const enableBrowserNotifications = async () => {
+    if (permission === 'denied') {
+      showWarningToast('浏览器已阻止通知，请在地址栏的网站设置中允许通知')
+      return
+    }
+    try {
+      const result = await window.Notification.requestPermission()
+      window.dispatchEvent(new Event('notification-permission-changed'))
+      if (result === 'denied') showWarningToast('浏览器已阻止通知，请在地址栏的网站设置中允许通知')
+    } catch {
+      showWarningToast('无法申请通知权限，请检查浏览器的网站设置')
+    }
+  }
+
   return (
     <div className={styles.noticePage}>
       <div className={styles.noticeHeader}>
-        <h2><FaIcon name="bell" /> {typeTitle}</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h2><FaIcon name="bell" /> {typeTitle}</h2>
+          {permission !== 'granted' && permission !== 'unsupported' && (
+            <button className={styles.notifClear} onClick={() => void enableBrowserNotifications()}>开启浏览器通知</button>
+          )}
+        </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className={styles.notifClear} onClick={handleClearAll}>全部已读</button>
           <button className={styles.notifClear} onClick={handleDelete}>清空</button>
