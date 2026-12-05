@@ -137,6 +137,15 @@
 .bubble p { margin: 0 0 2px; }
 .bubbleContent { display: block; }
 
+.loadMore {
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+  padding: 8px;
+}
+
 .bubbleContent {
   white-space: pre-wrap;
 }

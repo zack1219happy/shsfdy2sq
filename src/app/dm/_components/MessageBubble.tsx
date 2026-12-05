@@ -1,15 +1,9 @@
 'use client'
 
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback } from 'react'
 import { UserName } from '@/components/UserName'
-import { useMentionHydration } from '@/components/MentionHydrator'
+import WikiContent from '@/components/WikiContent'
 import type { DmMessage } from '@/lib/api/dm'
-import { enhancePersonLinks, renderMarkdownWithRegistry, replaceWikiLinks } from '@/lib/markdown'
-import { useContentContextVersion, useEmojiLibrary } from '@/lib/emoji/use-emoji-context'
-import { titleSlugMap as defaultTitleSlugMap } from '@/data/person-registry'
-import { useWikiLinkSource } from '@/lib/wiki-link-source'
-import { usePersonRegistry } from '@/lib/person-registry-source'
-import { BASE_PATH } from '@/lib/constants'
 import styles from '@/styles/dm.module.css'
 
 /** 消息时间：今天显示 HH:MM，否则 M/D HH:MM */
@@ -28,25 +22,6 @@ export default function MessageBubble({ msg, failed, onContextMenu }: {
     failed: boolean
     onContextMenu?: (e: React.MouseEvent, msg: DmMessage) => void
 }) {
-    const contentRef = useRef<HTMLDivElement | null>(null)
-    // 私信有作者身份 → 表情按发送者的库解析
-    useEmojiLibrary(msg.sender_id)
-    const ctxVersion = useContentContextVersion()
-    const liveTitleSlugMap = useWikiLinkSource(defaultTitleSlugMap)
-    const liveRegistry = usePersonRegistry()
-    // ctxVersion 参与计算：表情库 / 用户名白名单就绪后重新渲染
-    const html = useMemo(
-        () => {
-            void ctxVersion
-            return enhancePersonLinks(replaceWikiLinks(
-                renderMarkdownWithRegistry(msg.content, liveRegistry, { emojiContextUserId: msg.sender_id }),
-                liveTitleSlugMap, BASE_PATH,
-            ), liveTitleSlugMap, BASE_PATH).replace(/\n+$/, '')
-        },
-        [msg.content, msg.sender_id, ctxVersion, liveTitleSlugMap, liveRegistry],
-    )
-    const mentionPortals = useMentionHydration(contentRef, html)
-
     const handleContext = useCallback(
         (e: React.MouseEvent) => onContextMenu?.(e, msg),
         [onContextMenu, msg],
@@ -66,7 +41,7 @@ export default function MessageBubble({ msg, failed, onContextMenu }: {
                 {msg.recalled_at ? (
                     <span className={styles.recalledText}>消息已撤回</span>
                 ) : (
-                    <div ref={contentRef} className={styles.bubbleContent} dangerouslySetInnerHTML={{ __html: html }} />
+                    <WikiContent content={msg.content} contextUserId={msg.sender_id} className={styles.bubbleContent} />
                 )}
             </div>
             <span className={styles.messageTime}>
@@ -74,7 +49,6 @@ export default function MessageBubble({ msg, failed, onContextMenu }: {
                 {msg.is_mine && msg.recalled_at && ' (已撤回)'}
             {failed && ' · 发送失败'}
             </span>
-            {mentionPortals}
         </div>
     )
 }

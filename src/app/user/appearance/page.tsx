@@ -1,5 +1,7 @@
 'use client'
 
+import { tagStyle } from '@/lib/tag-style'
+
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -331,7 +333,7 @@ export default function AppearancePage() {
                 <span
                   key={item.item_id}
                   className={`${styles.appearanceTagItem} ${isActive ? styles.appearanceTagItemActive : ''} ${atLimit ? styles.appearanceTagItemDisabled : ''}`}
-                  style={item.tag_color ? { borderColor: isActive ? item.tag_color : undefined, color: isActive ? item.tag_color : undefined } : undefined}
+                  style={isActive ? tagStyle(item.tag_color) : undefined}
                   onClick={() => !atLimit && handleTagToggle(item.value)}
                 >
                   {item.name}
@@ -436,9 +438,7 @@ function DecoratedName({
       {tags.map((tag, i) => {
         const builtinStyle = getTagBuiltinStyle(tag)
         const tagColor = tagColorMap[tag] ?? customGray
-        const previewStyle = builtinStyle ?? (tagColor
-          ? { color: tagColor, border: `1px solid ${tagColor}` }
-          : {})
+        const previewStyle = builtinStyle ?? tagStyle(tagColor) ?? {}
         return (
           <span key={i} className={styles.previewTag} style={previewStyle}>
             {tag}

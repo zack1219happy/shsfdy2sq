@@ -1,5 +1,7 @@
 'use client'
 
+import { tagStyle } from '@/lib/tag-style'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -400,7 +402,7 @@ function ColorPreview({ value, name, username }: { value: string; name: string; 
 /** 标签预览 */
 function TagPreview({ value, color, custom }: { value: string; color: string | null; tag_color?: string; custom: boolean }) {
   const isPioneer = value === '开拓者'
-  const borderColor = extractPreviewColor(color)
+  const customStyle = tagStyle(color)
   return (
     <span
       className={styles.tagPreview}
@@ -410,23 +412,9 @@ function TagPreview({ value, color, custom }: { value: string; color: string | n
         fontWeight: 700,
         textShadow: '0 1px 2px rgba(0,0,0,0.3)',
         border: 'none',
-      } : borderColor ? { color: borderColor, borderColor } : undefined}
+      } : customStyle}
     >
       {custom ? '自定义' : value}
     </span>
   )
-}
-
-/**
- * 提取可作边框/文字色的单一颜色。
- * 渐变色（linear/radial-gradient）不能作 border-color/color，取第一个颜色值兜底；
- * 普通色（#hex / rgb()/rgba()）直接使用。
- */
-function extractPreviewColor(color: string | null): string | null {
-  if (!color) return null
-  if (color.startsWith('linear-gradient(') || color.startsWith('radial-gradient(')) {
-    const m = color.match(/#[0-9a-fA-F]{3,8}\b|rgba?\([^)]*\)/)
-    return m ? m[0] : null
-  }
-  return color
 }

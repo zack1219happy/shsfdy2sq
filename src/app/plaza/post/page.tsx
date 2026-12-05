@@ -531,7 +531,7 @@ export default function PlazaArticlePage() {
                 open={showAwardModal}
                 onClose={() => setShowAwardModal(false)}
                 title="🏆 奖励积分"
-                subtitle={<>作者：{article.author_username}</>}
+                subtitle={<>作者：<UserName username={article.author_username} userId={article.author_id} /></>}
                 presets={[10, 30, 50]}
                 initialAmount={30}
                 maxAmount={999}
@@ -547,7 +547,7 @@ export default function PlazaArticlePage() {
                 open={showTipModal}
                 onClose={() => setShowTipModal(false)}
                 title="🪙 投币"
-                subtitle={<>打赏 {article.author_username} — 消耗你的积分</>}
+                subtitle={<>打赏 <UserName username={article.author_username} userId={article.author_id} /> — 消耗你的积分</>}
                 presets={TIP_PRESETS}
                 allowCustom
                 initialAmount={5}

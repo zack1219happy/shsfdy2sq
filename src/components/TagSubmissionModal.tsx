@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import { submitTagSubmission } from '@/lib/api/shop'
+import { tagStyle } from '@/lib/tag-style'
 import forumStyles from '@/styles/forum.module.css'
 
 /**
@@ -165,7 +166,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
                     height: 40,
                     borderRadius: 'var(--border-radius)',
                     border: '1px solid var(--color-border)',
-                    background: tagColor.trim() && tagColor.trim().startsWith('#') ? tagColor.trim() : tagColor.trim() || '#eee',
+                    background: tagStyle(tagColor)?.background ?? tagStyle(tagColor)?.color ?? '#eee',
                     flexShrink: 0,
                   }}
                 />

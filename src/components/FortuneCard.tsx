@@ -5,6 +5,7 @@ import { getSession } from '@/lib/auth'
 import { drawFortune, loadFortuneDatesFromDB, todayStr } from '@/lib/fortune'
 import { checkIn } from '@/lib/check-in'
 import type { FortuneResult } from '@/lib/fortune'
+import { UserName } from '@/components/UserName'
 import styles from '@/styles/fortune.module.css'
 
 const FORTUNE_CACHE_KEY = 'fortune_today_v4'
@@ -165,7 +166,7 @@ export default function FortuneCard() {
 
       {/* 卦象头部 */}
       <div className={styles.resultHeader}>
-        <p className={styles.username}>{session.username} 的运势</p>
+        <p className={styles.username}><UserName username={session.username} userId={session.userId} /> 的运势</p>
         <span className={styles.symbol}>{result.hexagram.symbol}</span>
         <p className={`${styles.level} ${styles[`lvl${result.hexagram.level}`]}`}>
           § {result.hexagram.name} · {result.hexagram.level} §

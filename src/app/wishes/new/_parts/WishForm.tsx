@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
+import { UserName } from '@/components/UserName'
 import { CONTACT_OPTIONS } from './constants'
 import ModelPicker from './ModelPicker'
 import styles from '@/styles/wishes.module.css'
@@ -101,7 +102,7 @@ export default function WishForm({
                     )}
                     {contactType === 'dm' && session && (
                         <p className={styles.formHint}>
-                            已登录为 <strong>@{session.username}</strong>，提交后可通过站内私信联系
+                            已登录为 <strong>@<UserName username={session.username} userId={session.userId} /></strong>，提交后可通过站内私信联系
                         </p>
                     )}
                     {contactType === 'dm' && !session && (

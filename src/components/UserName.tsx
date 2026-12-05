@@ -4,6 +4,7 @@ import type React from 'react'
 import { useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { useUserById, useUserDecoration, useDecorationsLoaded, type UserDecoration } from '@/lib/user-colors'
+import { tagStyle as getCustomTagStyle } from '@/lib/tag-style'
 
 interface Props {
   username: string
@@ -151,10 +152,7 @@ function Tags({ decoration }: { decoration: UserDecoration | null }) {
 /** 单个标签徽章（小圆角胶囊） */
 function TagBadge({ text, color }: { text: string; color?: string | null }) {
   const builtinStyle = getTagBuiltinStyle(text)
-  const tagStyle = builtinStyle ?? (color
-    ? { color, border: `1px solid ${color}` }
-    : { background: 'var(--color-active-bg)', color: 'var(--color-text-secondary)' }
-  )
+  const tagStyle = builtinStyle ?? getCustomTagStyle(color) ?? { background: 'var(--color-active-bg)', color: 'var(--color-text-secondary)' }
   return (
     <span
       style={{

@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
+import WikiContent from '@/components/WikiContent'
 import { getSession } from '@/lib/auth'
 import { getPinyinInitials, loadPinyinInitialsFromDB } from '@/lib/people'
 import { supabase } from '@/lib/supabase'
@@ -359,10 +360,17 @@ function UserMypage() {
                     )}
                     {activeTab === 'benben' && (
                         <div className={styles.tabContent}>
-                            {!(isSelf || privacy.posts === 'public' || (privacy.posts === 'friends' && followState === 'mutual')) ? <p>对方未公开犇犇列表</p> : tabLoading ? <p>加载中…</p> : benben.length === 0 ? <p>暂无犇犇</p> : benben.map(item => (
-                                <a key={item.id} href={`${BASE_PATH}/?benben=${item.id}#benben-${item.id}`} className={styles.listCard}>
-                                    <div className={styles.listCardBody}>{item.content}</div><span className={styles.listCardDate}>{formatDateShort(item.created_at)}</span>
-                                </a>
+                            {!(isSelf || privacy.posts === 'public' || (privacy.posts === 'friends' && followState === 'mutual')) ? (
+                                <div className={styles.placeholderTab}><div className={styles.placeholderIcon}><FaIcon name="key" /></div><p className={styles.placeholderText}>对方未公开犇犇列表</p></div>
+                            ) : tabLoading ? (
+                                <div className={styles.placeholderTab}><div className={styles.placeholderIcon}><FaIcon name="spinner" spin /></div><p className={styles.placeholderText}>加载中…</p></div>
+                            ) : benben.length === 0 ? (
+                                <div className={styles.placeholderTab}><div className={styles.placeholderIcon}><FaIcon name="laugh-beam" /></div><p className={styles.placeholderText}>暂无犇犇</p></div>
+                            ) : benben.map(item => (
+                                <div key={item.id} className={styles.listCard}>
+                                    <div className={styles.listCardBody}><WikiContent content={item.content} contextUserId={profile.id} className="wiki-body" /></div>
+                                    <a href={`${BASE_PATH}/?benben=${item.id}#benben-${item.id}`} className={styles.listCardDate}>{formatDateShort(item.created_at)} · 查看犇犇</a>
+                                </div>
                             ))}
                             {hasMoreBenben && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadBenben(profile.id, benben.length).catch(() => setError('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
                         </div>

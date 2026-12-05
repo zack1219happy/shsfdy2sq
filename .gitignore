@@ -37,6 +37,8 @@ test-results/
 PLAN.md
 CLAUDE.md
 SANDBOX.md
+/SUPABASE.md
+/AUTHENTICATION.md
 
 # generated preview
 __icon_preview.html
@@ -65,3 +67,4 @@ release/
 .letta/
 
 supabase/.temp/
+/supabase/

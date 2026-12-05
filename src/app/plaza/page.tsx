@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import { renderMarkdown } from '@/lib/markdown'
@@ -10,6 +10,8 @@ import { formatDate } from '@/lib/forum'
 import type { PlazaArticleFeedItem, PlazaArticleListResult, PlazaCategory, PlazaCollectionFeedItem, PlazaFeedItem } from '@/types/plaza'
 import { UserName } from '@/components/UserName'
 import styles from '@/styles/forum.module.css'
+
+const PAGE_SIZE = 50
 
 /* ==============================================================
    广场列表页 — 文章卡片
@@ -22,6 +24,9 @@ export default function PlazaListPage() {
   const searchParams = useSearchParams()
   const [items, setItems] = useState<PlazaFeedItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const requestVersion = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -50,12 +55,18 @@ export default function PlazaListPage() {
 
   useEffect(() => {
     let cancelled = false
+    const versionRef = requestVersion
+    const version = ++versionRef.current
     const timer = setTimeout(() => {
       setLoading(true)
+      setLoadingMore(false)
+      setError(null)
+      setItems([])
+      setHasMore(false)
       fetchPlazaFeed(
         categoryId || undefined,
         searchQuery.trim() || undefined,
-        200,
+        PAGE_SIZE,
         0,
         tab === 'my' ? true : undefined,
         tab === 'liked' ? true : undefined,
@@ -65,12 +76,30 @@ export default function PlazaListPage() {
         .then((data) => {
           if (cancelled) return
           setItems(data)
+          setHasMore(data.length === PAGE_SIZE)
         })
         .catch((e: Error) => { if (!cancelled) setError(e.message) })
         .finally(() => { if (!cancelled) setLoading(false) })
     }, 300)
-    return () => { cancelled = true; clearTimeout(timer) }
+    return () => { cancelled = true; if (versionRef.current === version) versionRef.current++; clearTimeout(timer) }
   }, [categoryId, tab, searchQuery, sort, expandCollections])
+
+  const loadMore = async () => {
+    if (loadingMore) return
+    const version = requestVersion.current
+    setLoadingMore(true)
+    setError(null)
+    try {
+      const data = await fetchPlazaFeed(categoryId || undefined, searchQuery.trim() || undefined, PAGE_SIZE, items.length, tab === 'my', tab === 'liked', sort, expandCollections)
+      if (version !== requestVersion.current) return
+      setItems((previous) => [...previous, ...data])
+      setHasMore(data.length === PAGE_SIZE)
+    } catch (e) {
+      if (version === requestVersion.current) setError(e instanceof Error ? e.message : '加载更多失败')
+    } finally {
+      if (version === requestVersion.current) setLoadingMore(false)
+    }
+  }
 
   const displayItems = items
 
@@ -145,7 +174,7 @@ export default function PlazaListPage() {
           />
           {searchQuery.trim() && (
             <span className={styles.searchCount}>
-              找到 {displayItems.length} 条结果
+              已显示 {displayItems.length} 条结果
             </span>
           )}
         </div>
@@ -159,7 +188,7 @@ export default function PlazaListPage() {
         </p>
       )}
 
-      {!loading && !error && displayItems.length > 0 && (
+      {!loading && displayItems.length > 0 && (
         <div className={styles.list}>
           {displayItems.map((item) => (
             item.result_type === 'collection' ? (
@@ -178,6 +207,7 @@ export default function PlazaListPage() {
           ))}
         </div>
       )}
+      {!loading && hasMore && <button className={`${styles.btn} ${styles.btnOutline}`} disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? '加载中…' : '加载更多'}</button>}
     </div>
   )
 }

@@ -13,6 +13,7 @@ import {
   isModerationNotificationType,
 } from '@/lib/notification-text'
 import FaIcon from '@/components/FaIcon'
+import { UserName } from '@/components/UserName'
 import { showWarningToast } from '@/lib/toast'
 import type { Notification } from '@/lib/api/notifications'
 import styles from '@/styles/auth.module.css'
@@ -271,6 +272,12 @@ export default function NoticePage() {
             else if (n.type === 'mention_edit') label = '编辑后提到你'
 
             const isDeleted = n.excerpt === '评论已删除'
+            const summary = formatNotificationSummary(n)
+            const actor = n.from_username?.replace(/\s+/g, ' ').trim()
+            const marker = '\uE000notification-actor\uE001'
+            const markedSummary = actor ? formatNotificationSummary({ ...n, from_username: marker }) : ''
+            const markerIndex = markedSummary.indexOf(marker)
+            const showActor = !!actor && markerIndex >= 0 && markedSummary.replace(marker, actor) === summary
 
             return (
               <a
@@ -283,7 +290,9 @@ export default function NoticePage() {
                 <span className={styles.notifFrom}>
                   <span className={styles.notifType}>{label}</span>
                 </span>
-                <span className={styles.notifText}>{formatNotificationSummary(n)}</span>
+                <span className={styles.notifText}>
+                  {showActor ? <>{markedSummary.slice(0, markerIndex)}<UserName username={actor} userId={n.from_user_id} link={false} />{markedSummary.slice(markerIndex + marker.length)}</> : summary}
+                </span>
               </a>
             )
           })}

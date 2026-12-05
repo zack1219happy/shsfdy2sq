@@ -32,10 +32,10 @@ export async function getConversations(): Promise<Conversation[]> {
   return (data ?? []) as Conversation[]
 }
 
-export async function getMessages(conversationId: string, limit = 50, before?: string): Promise<DmMessage[]> {
+export async function getMessages(conversationId: string, limit = 50, before?: { created_at: string; id: string }): Promise<DmMessage[]> {
   const params: Record<string, string | number> = { p_conversation_id: conversationId, p_limit: limit }
-  if (before) params.p_before = before
-  const { data, error } = await supabase.rpc('get_messages', params)
+  if (before) { params.p_before = before.created_at; params.p_before_id = before.id }
+  const { data, error } = await supabase.rpc('get_messages_page', params)
   if (error) throw new Error('获取消息失败: ' + error.message)
   return (data ?? []) as DmMessage[]
 }
