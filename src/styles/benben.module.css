@@ -223,3 +223,47 @@
     display: none;
   }
 }
+
+/* 混合动态沿用犇犇卡片 */
+.feedHeading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--color-border); padding-bottom: 10px; }
+.filter, .filterActive { border: 0; border-radius: var(--border-radius); padding: 7px 13px; cursor: pointer; background: transparent; font-size: .86rem; color: var(--color-text-muted); }
+.filter:hover { background: var(--color-hover-bg); color: var(--color-text); }
+.filterActive { background: var(--color-active-bg); color: var(--color-primary); font-weight: 600; }
+.kind { flex-shrink: 0; border-radius: 4px; background: var(--color-attr-bg); color: var(--color-text-muted); padding: 2px 6px; font-size: .72rem; }
+.postMeta { flex-wrap: wrap; }
+.post { background: var(--color-bg); border: 1px solid var(--color-border); }
+.body :global(.wiki-body) { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.feedTitle { display: block; color: var(--color-text); font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; text-decoration: none; margin: 8px 0 12px; }
+.feedTitle:hover { color: var(--color-primary); }
+.feedStats { display: flex; align-items: center; gap: 14px; font-size: .8rem; color: var(--color-text-light); }
+.feedStats span { display: inline-flex; align-items: center; gap: 5px; }
+.readMore { margin-left: auto; }
+.moreButton { align-self: stretch; padding: 11px; border: 1px solid var(--color-border); border-radius: var(--border-radius); background: var(--color-bg); color: var(--color-primary); cursor: pointer; font-size: .86rem; }
+.moreButton:hover { background: var(--color-hover-bg); }
+.feedEnd { text-align: center; font-size: .76rem; color: var(--color-text-light); line-height: 1.7; padding: 8px 0; }
+.feedEnd button { background: none; border: 0; color: var(--color-primary); font: inherit; cursor: pointer; padding: 0; }
+@media (prefers-reduced-motion: reduce) { .submit, .action { transition: none; } .submit:active:not(:disabled), .action:active { transform: none; } }
+
+.composeHeader { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--border-radius); }
+.composeTrigger { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; border: 0; border-radius: var(--border-radius); background: var(--color-attr-bg); color: var(--color-text-muted); padding: 10px 12px; cursor: pointer; font: inherit; font-size: .88rem; }
+.createLink { white-space: nowrap; font-size: .85rem; font-weight: 500; color: var(--color-primary); padding: 6px 4px; }
+.composeTrigger:hover { background: var(--color-hover-bg); }
+.section, .feed, .post, .body { min-width: 0; max-width: 100%; }
+.body :global(.katex-display), .body :global(pre) { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.body :global(img) { max-width: 100%; height: auto; }
+.readMore { color: var(--color-text-muted); white-space: nowrap; font-size: inherit; }
+.readMore:hover { color: var(--color-primary); }
+@media (max-width: 640px) {
+  .composeHeader { gap: 6px; padding: 8px; }
+  .composeTrigger { font-size: .8rem; padding: 10px 8px; }
+  .createLink { font-size: .8rem; }
+  .filter, .filterActive { padding: 7px 10px; }
+  .feedHeading { flex-wrap: wrap; }
+  .feedStats { gap: 10px; }
+}
+
+.composeLabel { flex: 1; min-width: 0; font-weight: 600; color: var(--color-text); }
+.composeChevron, .composeChevronOpen { flex-shrink: 0; transition: transform 150ms ease-out; }
+.composeChevronOpen { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .composeChevron, .composeChevronOpen { transition: none; } }

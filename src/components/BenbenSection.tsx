@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
+import Link from 'next/link'
+import { HOME_VISIBLE_SIZE, mergeHomeFeed, type HomeFeedFilter } from '@/lib/home-feed'
+import type { ForumPost } from '@/types/gist'
+import type { PlazaFeedItem } from '@/types/plaza'
 import { UUID_RE } from '@/lib/constants'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
@@ -26,8 +30,25 @@ const MarkdownEditor = dynamic(
    每日第一条获得 2 积分，由数据库侧完成。
    ============================================================== */
 
-export default function BenbenSection() {
+interface Props {
+  forum: ForumPost[]
+  plaza: PlazaFeedItem[]
+  following: ReadonlySet<string>
+  relatedLoading: boolean
+  relatedError: string[]
+  onRetry: () => void
+}
+
+const FILTERS: {value: HomeFeedFilter; label: string}[] = [
+  {value:'all',label:'全部'}, {value:'following',label:'关注'},
+  {value:'forum',label:'帖子'}, {value:'plaza',label:'文章'}, {value:'benben',label:'犇犇'},
+]
+
+export default function BenbenSection({forum, plaza, following, relatedLoading, relatedError, onRetry}: Props) {
+  const [filter,setFilter] = useState<HomeFeedFilter>('all')
+  const [visible,setVisible] = useState(HOME_VISIBLE_SIZE)
   const [draft, setDraft] = useState('')
+  const [composerOpen, setComposerOpen] = useState(false)
   const [posts, setPosts] = useState<BenbenPost[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -35,6 +56,8 @@ export default function BenbenSection() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const composerRef = useRef<HTMLDivElement>(null)
+  const cursor = useRef<BenbenPost | undefined>(undefined)
+  const morePending = useRef(false)
 
   /** 首页不该被一个失败的接口刷红，这里失败就安静地显示一行提示 */
   const loadFeed = () =>
@@ -47,10 +70,14 @@ export default function BenbenSection() {
       })(),
     ])
       .then(([next, target]) => {
+        cursor.current = next[next.length - 1]
         setPosts(target && !next.some(post => post.id === target.id) ? [target, ...next] : next)
         setHasMore(next.length === 20)
         setError(false)
-        if (target) window.setTimeout(() => document.getElementById(`benben-${target.id}`)?.scrollIntoView(), 0)
+        if (target) {
+          setFilter('benben')
+          window.setTimeout(() => document.getElementById(`benben-${target.id}`)?.scrollIntoView(), 0)
+        }
       })
       .catch((e: unknown) => {
         setError(true)
@@ -66,15 +93,18 @@ export default function BenbenSection() {
   const refreshFeed = () => loadFeed()
 
   const loadMore = async () => {
-    if (loadingMore || !posts.length) return
+    if (morePending.current || !cursor.current || !hasMore) return
+    morePending.current = true
     setLoadingMore(true)
     try {
-      const next = await fetchBenbenFeed(posts[posts.length - 1])
+      const next = await fetchBenbenFeed(cursor.current)
+      if (next.length) cursor.current = next[next.length - 1]
       setPosts((prev) => [...prev, ...next.filter((post) => !prev.some((item) => item.id === post.id))])
       setHasMore(next.length === 20)
     } catch {
       showWarningToast('加载更多犇犇失败，请重试')
     } finally {
+      morePending.current = false
       setLoadingMore(false)
     }
   }
@@ -88,6 +118,9 @@ export default function BenbenSection() {
     try {
       await createBenben(draft)
       setDraft('')
+      setComposerOpen(false)
+      setFilter('all')
+      setVisible(HOME_VISIBLE_SIZE)
       await refreshFeed()
     } catch (e) {
       showWarningToast(e instanceof Error ? e.message : '发射失败')
@@ -101,7 +134,8 @@ export default function BenbenSection() {
     const quoted = post.content.replace(/\s+/g, ' ').trim()
     const line = `|| @${post.author_username}: ${quoted}`
     setDraft((prev) => (prev.trim() ? `${prev.replace(/\s+$/, '')}\n${line}` : line))
-    composerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    setComposerOpen(true)
+    requestAnimationFrame(() => composerRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }))
   }
 
   const handleLike = async (post: BenbenPost) => {
@@ -129,14 +163,22 @@ export default function BenbenSection() {
     }
   }
 
+  const entries = mergeHomeFeed(forum, plaza, posts, filter, following)
+  const visibleEntries = filter === 'benben' ? entries : entries.slice(0, visible)
+
   return (
     <section id="benben" className={styles.section}>
-      <h2 className={styles.sectionTitle}>
-        <FaIcon name="laugh-beam" /> 犇犇
-      </h2>
-
-      {/* 发射区 */}
-      <div className={styles.composer} ref={composerRef}>
+      {/* 发射区：默认收起，让动态成为首屏主要内容；草稿保留在组件状态。 */}
+      <div className={styles.composeHeader}>
+        <button className={styles.composeTrigger} aria-expanded={composerOpen} aria-controls="benben-composer" onClick={() => setComposerOpen(open => !open)}>
+          <FaIcon name="laugh-beam" />
+          <span className={styles.composeLabel}>{composerOpen ? '收起犇犇编辑器' : draft ? '继续编辑犇犇' : '发射犇犇'}</span>
+          <FaIcon name="chevron-down" className={composerOpen ? styles.composeChevronOpen : styles.composeChevron} />
+        </button>
+        <Link href="/forum/new" className={styles.createLink}>发帖</Link>
+        <Link href="/plaza/new" className={styles.createLink}>写文章</Link>
+      </div>
+      {composerOpen && <div id="benben-composer" className={styles.composer} ref={composerRef}>
         <div className={styles.editorWrap}>
           <MarkdownEditor
             value={draft}
@@ -154,25 +196,36 @@ export default function BenbenSection() {
             {submitting ? '发射中…' : '发射'}
           </button>
         </div>
-      </div>
+      </div>}
 
-      {/* 列表 */}
-      {loading ? (
-        <p className={styles.status}>加载中…</p>
-      ) : error ? (
-        <p className={styles.status}>
-          犇犇暂时加载不出来
-          <button className={styles.retry} onClick={() => { setLoading(true); void loadFeed() }}>
-            重试
-          </button>
-        </p>
-      ) : posts.length === 0 ? (
-        <p className={styles.status}>还没有犇犇，来发射第一条吧</p>
-      ) : (
-        <div className={styles.feed}>
-          {posts.map((post) => (
-            <article key={post.id} id={`benben-${post.id}`} className={styles.post}>
+      <div className={styles.feedHeading}>
+        <h2 className={styles.sectionTitle}>社区动态</h2>
+        <span className={styles.time}>最近发布 · 时间倒序</span>
+      </div>
+      <div className={styles.filters} aria-label="动态分类">
+        {FILTERS.map(item => <button key={item.value} aria-pressed={filter === item.value}
+          className={filter === item.value ? styles.filterActive : styles.filter}
+          onClick={() => { setFilter(item.value);setVisible(HOME_VISIBLE_SIZE) }}>{item.label}</button>)}
+      </div>
+      {relatedError.length > 0 && <p className={styles.status}>{relatedError.join('、')}加载失败 <button className={styles.retry} onClick={onRetry}>重试</button></p>}
+      {error && <p className={styles.status}>犇犇暂时加载不出来 <button className={styles.retry} onClick={() => {setLoading(true);void loadFeed()}}>重试</button></p>}
+      {loading || relatedLoading ? <p className={styles.status}>加载中…</p> : null}
+      {!loading && !relatedLoading && !entries.length && <p className={styles.status}>{filter === 'following' ? '近期暂无关注动态' : '暂无动态'}</p>}
+      <div className={styles.feed}>
+        {visibleEntries.map(entry => {
+          if (entry.kind !== 'benben') {
+            const post = entry.post
+            return <article className={styles.post} key={entry.kind + entry.id}>
+              <div className={styles.postMeta}><span className={styles.kind}>{entry.kind === 'forum' ? '帖子' : '文章'}</span><UserName username={post.author_username} userId={post.author_id} /><span className={styles.time}>{formatDate(post.created_at)}</span></div>
+              <Link className={styles.feedTitle} href={entry.kind === 'forum' ? `/forum/post?id=${entry.post.id}` : `/plaza/post?slug=${encodeURIComponent(entry.post.slug)}`}>{post.title}</Link>
+              <div className={styles.feedStats}><span><FaIcon name="thumbs-up" /> {entry.kind === 'forum' ? entry.post.upvotes : entry.post.like_count}</span><span><FaIcon name="comments" /> {post.comment_count}</span><Link className={styles.readMore} href={entry.kind === 'forum' ? `/forum/post?id=${entry.post.id}` : `/plaza/post?slug=${encodeURIComponent(entry.post.slug)}`}>查看详情 →</Link></div>
+            </article>
+          }
+          const post = entry.post
+          return (
+            <article key={entry.kind + post.id} id={`benben-${post.id}`} className={styles.post}>
               <div className={styles.postMeta}>
+                <span className={styles.kind}>犇犇</span>
                 <UserName username={post.author_username} userId={post.author_id} />
                 <span className={styles.time}>{formatDate(post.created_at)}</span>
               </div>
@@ -204,10 +257,12 @@ export default function BenbenSection() {
                 )}
               </div>
             </article>
-          ))}
-          {hasMore && <button className={styles.retry} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多'}</button>}
-        </div>
-      )}
+          )
+        })}
+        {filter !== 'benben' && entries.length > visible && <button className={styles.moreButton} onClick={() => setVisible(n => n + HOME_VISIBLE_SIZE)}>展开更多近期动态</button>}
+        {filter === 'benben' && hasMore && <button className={styles.moreButton} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多犇犇'}</button>}
+        {filter !== 'benben' && <div className={styles.feedEnd}>首页展示近期动态 · <Link href="/forum">完整论坛</Link> · <Link href="/plaza">完整文章广场</Link> · <button onClick={() => setFilter('benben')}>全部犇犇</button></div>}
+      </div>
     </section>
   )
 }

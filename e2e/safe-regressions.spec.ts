@@ -245,3 +245,16 @@ test('通知新旧路由统一解析，保留编码与特殊路径行为', async
   }
   for (const page of ['', 'forum/', 'plaza/post?slug=', 'unknown/abc']) expect(getNotificationTarget(page)).toBeNull()
 })
+
+test('首页信息流按时间合并、筛选关注且不展示私密文章', async () => {
+  const { mergeHomeFeed } = await import('../src/lib/home-feed')
+  const forum = [{ id: 'post-1', title: '讨论', author_id: 'a', author_username: 'a', author_color: null, content: '', created_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z', upvotes: 1, downvotes: 0, comment_count: 2 }]
+  const article = { result_type: 'article' as const, id: 'article-1', title: '文章', slug: 'article-1', category_id: 'c', author_id: 'b', author_username: 'b', author_color: null, is_public: true, comment_count: 1, like_count: 2, downvote_count: 0, created_at: '2026-12-03T00:00:00Z', updated_at: '2026-12-03T00:00:00Z' }
+  const plaza = [article, { ...article, id: 'private', is_public: false, created_at: '2026-12-05T00:00:00Z' }]
+  const benben = [{ id: 'benben-1', author_id: 'a', author_username: 'a', content: '动态', created_at: '2026-12-04T00:00:00Z', like_count: 0, liked_by_me: false, is_mine: false, can_delete: false }]
+  const following = new Set(['a'])
+  expect(mergeHomeFeed(forum, plaza, benben, 'all', following).map(e => e.id)).toEqual(['benben-1', 'article-1', 'post-1'])
+  expect(mergeHomeFeed(forum, plaza, benben, 'following', following).map(e => e.id)).toEqual(['benben-1', 'post-1'])
+  expect(mergeHomeFeed(forum, plaza, benben, 'plaza', following).map(e => e.id)).toEqual(['article-1'])
+  expect(mergeHomeFeed(forum, plaza, benben, 'benben', following).map(e => e.id)).toEqual(['benben-1'])
+})

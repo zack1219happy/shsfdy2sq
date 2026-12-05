@@ -3,159 +3,126 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import FaIcon from '@/components/FaIcon'
-import { UserName } from '@/components/UserName'
 import WikiContent from '@/components/WikiContent'
 import FortuneCard from '@/components/FortuneCard'
 import BenbenSection from '@/components/BenbenSection'
+import { UserName } from '@/components/UserName'
 import { fetchForumPosts } from '@/lib/api/forum'
+import { fetchPlazaFeed } from '@/lib/api/plaza'
+import { getUnreadCount } from '@/lib/api/notifications'
 import { fetchAgreementPage } from '@/lib/agreement-api'
+import { getSession } from '@/lib/auth'
+import { supabase } from '@/lib/supabase'
+import { HOME_PREVIEW_SIZE } from '@/lib/home-feed'
 import type { ForumPost } from '@/types/gist'
-import { formatDate } from '@/lib/forum'
+import type { PlazaFeedItem } from '@/types/plaza'
 import { titleSlugMap } from '@/data/person-registry'
 import { BASE_PATH } from '@/lib/constants'
 import styles from '@/styles/home.module.css'
 
-/** 从数组中随机选取 n 个不重复元素 */
-function pickRandom<T>(arr: T[], n: number): T[] {
-  const copy = [...arr]
-  const result: T[] = []
-  for (let i = 0; i < n && copy.length > 0; i++) {
-    const idx = Math.floor(Math.random() * copy.length)
-    result.push(copy[idx])
-    copy.splice(idx, 1)
-  }
-  return result
-}
-
 export default function HomePage() {
+  const [session] = useState(getSession)
   const [posts, setPosts] = useState<ForumPost[]>([])
-  const [announcement, setAnnouncement] = useState('')
+  const [articles, setArticles] = useState<PlazaFeedItem[]>([])
+  const [following, setFollowing] = useState<Set<string>>(new Set())
+  const [announcement, setAnnouncement] = useState<string | null>(null)
+  const [announcementExpanded, setAnnouncementExpanded] = useState(false)
+  const [unread, setUnread] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState<string[]>([])
+  const [attempt, setAttempt] = useState(0)
   const [randomPages, setRandomPages] = useState<{ title: string; slug: string }[]>([])
 
   useEffect(() => {
-    Promise.all([
-      fetchForumPosts().then((data) => {
-        // 按创建时间倒序排（不区分置顶），取最新 5 条
-        setPosts(data.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5))
-      }),
-      fetchAgreementPage('notice')
-        .then((page) => setAnnouncement(page?.content ?? '')),
-    ]).finally(() => setLoading(false))
+    let active = true
+    const tasks = [
+      fetchForumPosts().then(rows => { if (active) setPosts([...rows].sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, HOME_PREVIEW_SIZE)) }),
+      fetchPlazaFeed(undefined, undefined, HOME_PREVIEW_SIZE, 0, false, false, 'created_at:desc', true).then(rows => { if (active) setArticles(rows) }),
+      (async () => {
+        if (!session) return
+        const { data, error } = await supabase.rpc('get_user_following', { p_username: session.username })
+        if (error) throw error
+        if (active) setFollowing(new Set((data ?? []).map((row: { id: string }) => row.id)))
+      })(),
+    ]
+    void Promise.allSettled(tasks).then(results => {
+      if (!active) return
+      setFailed(results.flatMap((r,i) => r.status === 'rejected' ? [['论坛','文章广场','关注'][i]] : []))
+      setLoading(false)
+    })
+    return () => { active = false }
+  }, [attempt, session])
 
-    // 随机选取 3 个 wiki 页面
-    const entries = Object.entries(titleSlugMap).filter(
-      ([, slug]) => slug !== 'people',
-    )
-    void (async () => {
-      setRandomPages(
-        pickRandom(entries, 3).map(([title, slug]) => ({ title, slug })),
-      )
-    })()
+  useEffect(() => {
+    let active = true
+    void fetchAgreementPage('notice').then(page => { if (active) setAnnouncement(page?.content ?? '') }).catch(() => { if (active) setAnnouncement('') })
+    const updateUnread = () => { void getUnreadCount().then(n => { if (active) setUnread(n) }).catch(() => {}) }
+    updateUnread()
+    window.addEventListener('new-notification', updateUnread)
+    const entries = Object.entries(titleSlugMap).filter(([,slug]) => slug !== 'people')
+    const picks: { title: string; slug: string }[] = []
+    while (entries.length && picks.length < 3) {
+      const [title, slug] = entries.splice(Math.floor(Math.random() * entries.length),1)[0]
+      picks.push({title,slug})
+    }
+    // defer client-only random selection until after hydration
+    void Promise.resolve().then(() => { if (active) setRandomPages(picks) })
+    return () => { active = false; window.removeEventListener('new-notification', updateUnread) }
   }, [])
+
+  const popular = [...posts].filter(p => p.comment_count > 0).sort((a,b) => b.comment_count - a.comment_count || Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,3)
 
   return (
     <div className={styles.page}>
-      {/* ═══ 第一行：Logo + 标题 ═══ */}
       <header className={styles.hero}>
         <h1 className={styles.heroTitle}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- 全站统一原生 <img>（SSG 导出 + images.unoptimized），next/image 会引入额外包装元素影响布局 */}
-          <img
-            src={`${BASE_PATH}/logo.webp`}
-            alt="Logo"
-            className={styles.logo}
-          />
-          上中二旦社区
+          {/* eslint-disable-next-line @next/next/no-img-element -- static export */}
+          <img src={`${BASE_PATH}/logo.webp`} alt="" className={styles.logo} /> 上中二旦社区
         </h1>
         <p className={styles.heroSubtitle}>上海中学二旦班 · 班级知识库</p>
       </header>
-
-      {/* ═══ 第二行：两栏 — 公告 | 运势抽卡 ═══ */}
-      <div className={styles.twoCol}>
-        <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>
-            <FaIcon name="bullhorn" /> 公告
-          </h2>
-          {announcement ? (
+      <div className={styles.homeGrid}>
+        <main className={styles.mainColumn}>
+          <div className={styles.welcome}>
+            <div>
+              <p className={styles.eyebrow}>社区首页</p>
+              <h2>你好，{session ? <UserName username={session.username} userId={session.userId} hideTags /> : '同学'}</h2>
+              <p>看看班里最近发生了什么。</p>
+            </div>
+            <Link className={styles.noticeLink} href="/notice"><FaIcon name="bell" />{unread === null ? '通知' : unread ? `${unread} 条未读` : '通知'}</Link>
+          </div>
+          <BenbenSection forum={posts} plaza={articles} following={following} relatedLoading={loading} relatedError={failed} onRetry={() => {setLoading(true);setAttempt(n=>n+1)}} />
+        </main>
+        <aside className={styles.rail}>
+          <section id="home-announcement" className={styles.section}>
+            <h2 className={styles.sectionTitle}><FaIcon name="bullhorn" /> 公告</h2>
             <div className={`${styles.card} ${styles.announcementCard}`}>
-              <WikiContent
-                format="markdown"
-                content={announcement}
-                className="wiki-body"
-              />
+              {announcement ? <>
+                <div className={announcementExpanded ? styles.announcementExpanded : styles.announcementPreview}><WikiContent format="markdown" content={announcement} className="wiki-body" /></div>
+                <button className={styles.announcementToggle} aria-expanded={announcementExpanded} onClick={() => setAnnouncementExpanded(open => !open)}>{announcementExpanded ? '收起公告' : '展开公告'}</button>
+              </> : <p className={styles.emptyState}>{announcement === null ? '加载中…' : '暂无公告'}</p>}
             </div>
-          ) : (
+          </section>
+          <section className={styles.section}>
+            <h2 className={styles.sectionTitle}><FaIcon name="star" /> 运势抽卡</h2>
+            <FortuneCard />
+          </section>
+          <section className={styles.section}>
+            <h2 className={styles.sectionTitle}><FaIcon name="comments" /> 近期热议</h2>
             <div className={styles.card}>
-              <p className={styles.emptyState}>暂无公告</p>
+              {popular.length ? popular.map(post => <Link className={styles.listItem} key={post.id} href={`/forum/post?id=${post.id}`}><span className={styles.itemTitle}>{post.title}</span><span className={styles.itemMeta}>{post.comment_count} 回复</span></Link>) : <p className={styles.emptyState}>{loading ? '加载中…' : '暂无热议'}</p>}
+              <Link href="/forum" className={styles.moreLink}>进入论坛 →</Link>
             </div>
-          )}
-        </section>
-
-        <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>
-            <FaIcon name="star" /> 运势抽卡
-          </h2>
-          <FortuneCard />
-        </section>
+          </section>
+          <section className={styles.section}>
+            <h2 className={styles.sectionTitle}><FaIcon name="dice" /> 随机 Wiki 页面</h2>
+            <div className={styles.card}>
+              {randomPages.map(page => <Link className={styles.listItem} key={page.slug} href={`/wiki/page?slug=${encodeURIComponent(page.slug)}`}><span className={styles.wikiTitle}>{page.title}</span></Link>)}
+              <Link href="/wiki" className={styles.moreLink}>浏览 Wiki →</Link>
+            </div>
+          </section>
+        </aside>
       </div>
-
-      {/* ═══ 第三行：两栏 — 最新帖子 | 随机 Wiki 页面 ═══ */}
-      <div className={styles.twoCol}>
-        <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>
-            <FaIcon name="comments" /> 最新帖子
-          </h2>
-          <div className={styles.card}>
-            {loading ? (
-              <p className={styles.status}>加载中…</p>
-            ) : posts.length === 0 ? (
-              <p className={styles.status}>暂无帖子</p>
-            ) : (
-              <div className={styles.list}>
-                {posts.map((post) => (
-                  <Link
-                    key={post.id}
-                    href={`/forum/post?id=${post.id}`}
-                    className={styles.listItem}
-                  >
-                    <span className={styles.itemTitle}>{post.title}</span>
-                    <span className={styles.itemMeta}>
-                      <UserName username={post.author_username} userId={post.author_id} /> ·{' '}
-                      {formatDate(post.created_at)}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-
-        <section className={styles.section}>
-          <h2 className={styles.sectionTitle}>
-            <FaIcon name="dice" /> 随机 Wiki 页面
-          </h2>
-          <div className={styles.card}>
-            {randomPages.length === 0 ? (
-              <p className={styles.status}>加载中…</p>
-            ) : (
-              <div className={styles.list}>
-                {randomPages.map((page) => (
-                  <Link
-                    key={page.slug}
-                    href={`/wiki/page?slug=${page.slug}`}
-                    className={styles.listItem}
-                  >
-                    <span className={styles.wikiTitle}>· {page.title}</span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* ═══ 第四行：犇犇（碎碎念） ═══ */}
-      <BenbenSection />
     </div>
   )
 }
