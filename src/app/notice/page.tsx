@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useState, type MouseEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getSession } from '@/lib/auth'
 import { clearAllNotifications, deleteNotifications, fetchNotifications, markNotificationRead } from '@/lib/api/notifications'
@@ -13,6 +13,7 @@ import {
   isModerationNotificationType,
 } from '@/lib/notification-text'
 import FaIcon from '@/components/FaIcon'
+import { showWarningToast } from '@/lib/toast'
 import type { Notification } from '@/lib/api/notifications'
 import styles from '@/styles/auth.module.css'
 
@@ -23,9 +24,10 @@ export default function NoticePage() {
   const [notifs, setNotifs] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   // 加载完成时生成一次缓存戳（用于跳转 URL 破缓存），避免在渲染期间调用 Date.now()
   const [cacheBust, setCacheBust] = useState(0)
-  const loadedRef = useRef(false)
 
   const typeTitle = typeFilter
     ? ({
@@ -44,6 +46,10 @@ export default function NoticePage() {
         wiki_page_request_pending: '新建页面审核',
         wiki_review_approved: '审核通过',
         wiki_review_rejected: '审核驳回',
+        moderation_reviewed: '审核完成',
+        follow_new_post: '关注更新',
+        follow_new_article: '关注更新',
+        follow_new_benben: '关注更新',
         tag_submission_pending: '标签审核',
         user_message: '主页留言',
         mention: '提到你',
@@ -55,17 +61,33 @@ export default function NoticePage() {
   useEffect(() => {
     const s = getSession()
     if (!s) { router.push('/'); return }
-    if (loadedRef.current) return
-    loadedRef.current = true
-    setLoading(true)
-    fetchNotifications()
+    let active = true
+    fetchNotifications(undefined, typeFilter)
       .then((data) => {
+        if (!active) return
         setNotifs(data)
+        setHasMore(data.length === 50)
+        setError(null)
         setCacheBust(Date.now())
       })
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false))
-  }, [router])
+      .catch((e: Error) => { if (active) setError(e.message) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [router, typeFilter])
+
+  const loadMore = async () => {
+    if (loadingMore || !notifs.length) return
+    setLoadingMore(true)
+    try {
+      const next = await fetchNotifications(notifs[notifs.length - 1], typeFilter)
+      setNotifs(prev => [...prev, ...next.filter(n => !prev.some(old => old.id === n.id))])
+      setHasMore(next.length === 50)
+    } catch (e) {
+      showWarningToast(e instanceof Error ? e.message : '加载失败')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   const filtered = typeFilter
     ? notifs.filter((n) => n.type === typeFilter)
@@ -152,7 +174,12 @@ export default function NoticePage() {
             const moderationHref = moderationNotification
               ? getModerationNotificationHref(n.type, pageKey, basePath, cacheBust)
               : undefined
-            const regularHref = isEmoji
+            const benbenId = /^benben\/([0-9a-f-]{36})$/i.exec(pageKey)?.[1]
+            const regularHref = n.type === 'tag_review_result'
+              ? `${basePath}/user/shop`
+              : n.type === 'follow_new_benben' || n.type === 'benben_like'
+              ? benbenId ? `${basePath}/?benben=${encodeURIComponent(benbenId)}#benben-${benbenId}` : `${basePath}/#benben`
+              : isEmoji
               ? `${basePath}/user/emoji${cacheQuery}`
               : isDm && target
                 ? `${basePath}/dm?conv=${encodeURIComponent(target.key)}${cacheQuery}`
@@ -199,7 +226,12 @@ export default function NoticePage() {
             else if (n.type === 'wiki_page_request_pending') label = '新建页面审核'
             else if (n.type === 'wiki_review_approved') label = '审核通过'
             else if (n.type === 'wiki_review_rejected') label = '审核驳回'
+            else if (n.type === 'moderation_reviewed') label = '审核完成'
+            else if (n.type === 'follow_new_post' || n.type === 'follow_new_article' || n.type === 'follow_new_benben') label = '关注更新'
             else if (n.type === 'tag_submission_pending') label = '标签审核'
+            else if (n.type === 'tag_review_result') label = '标签审核结果'
+            else if (n.type === 'new_follower') label = '新关注'
+            else if (n.type === 'benben_like') label = '赞'
             else if (n.type === 'wish_new') label = '新许愿'
             // 提及标签统一覆盖，避免落到「文章通知」这类兜底文案
             if (n.type === 'mention') label = '提到你'
@@ -224,6 +256,7 @@ export default function NoticePage() {
           })}
         </div>
       )}
+      {!loading && hasMore && <button className={styles.notifClear} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多'}</button>}
     </div>
   )
 }

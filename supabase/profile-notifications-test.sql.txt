@@ -1,0 +1,62 @@
+DO $$
+DECLARE
+  actor uuid; recipient uuid; admin_id uuid; post_id uuid; tag_id uuid; item_id uuid;
+  first_time timestamptz; first_id uuid; actual integer; stats jsonb; username text;
+BEGIN
+  SELECT a.id, b.id INTO actor, recipient FROM wiki_users a CROSS JOIN wiki_users b
+  WHERE a.id <> b.id AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = a.id AND f.following_id = b.id) LIMIT 1;
+  SELECT id INTO admin_id FROM wiki_users WHERE role IN ('admin', 'super_admin') AND id <> actor LIMIT 1;
+  IF actor IS NULL OR admin_id IS NULL THEN RAISE EXCEPTION 'test requires two users and an administrator'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', actor::text, true);
+  BEGIN
+    PERFORM submit_wish('test', 'dm', p_user_id := recipient);
+    RAISE EXCEPTION 'identity spoof was accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> '用户身份不匹配' THEN RAISE; END IF;
+  END;
+  INSERT INTO follows (follower_id, following_id) VALUES (actor, recipient);
+  DELETE FROM follows WHERE follower_id = actor AND following_id = recipient;
+  INSERT INTO follows (follower_id, following_id) VALUES (actor, recipient);
+  SELECT count(*) INTO actual FROM notifications WHERE user_id = recipient AND from_user_id = actor AND type = 'new_follower';
+  IF actual <> 1 THEN RAISE EXCEPTION 'follow notification count: %', actual; END IF;
+  INSERT INTO benben (author_id, content) VALUES (recipient, 'test') RETURNING id INTO item_id;
+  INSERT INTO benben_likes (benben_id, user_id) VALUES (item_id, actor);
+  DELETE FROM benben_likes WHERE benben_id = item_id AND user_id = actor;
+  INSERT INTO benben_likes (benben_id, user_id) VALUES (item_id, actor);
+  SELECT count(*) INTO actual FROM notifications WHERE user_id = recipient AND from_user_id = actor AND type = 'benben_like' AND page = 'benben/' || item_id;
+  IF actual <> 1 THEN RAISE EXCEPTION 'like notification count: %', actual; END IF;
+  UPDATE wiki_users SET privacy_posts = 'private' WHERE id = recipient;
+  SELECT count(*) INTO actual FROM get_user_benben(recipient, 0) WHERE id = item_id;
+  IF actual <> 0 THEN RAISE EXCEPTION 'private benben visible'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', recipient::text, true);
+  SELECT count(*) INTO actual FROM get_user_benben(recipient, 0) WHERE id = item_id;
+  IF actual <> 1 THEN RAISE EXCEPTION 'own benben missing'; END IF;
+  SELECT wiki_users.username INTO username FROM wiki_users WHERE id = recipient;
+  INSERT INTO forum_posts (title, content, author_id, author_username, excluded_visibility)
+    VALUES ('test', 'test', recipient, username, ARRAY[actor]) RETURNING id INTO post_id;
+  SELECT count(*) INTO actual FROM get_user_forum_posts(username, 50, 0) WHERE id = post_id;
+  IF actual <> 1 THEN RAISE EXCEPTION 'own restricted post missing'; END IF;
+  UPDATE wiki_users SET privacy_posts = 'public' WHERE id = recipient;
+  PERFORM set_config('request.jwt.claim.sub', actor::text, true);
+  SELECT count(*) INTO actual FROM get_user_forum_posts(username, 50, 0) WHERE id = post_id;
+  IF actual <> 0 THEN RAISE EXCEPTION 'restricted post exposed'; END IF;
+  INSERT INTO tag_submissions (author_id, value, price) VALUES (actor, 'test', 1) RETURNING id INTO tag_id;
+  PERFORM set_config('request.jwt.claim.sub', admin_id::text, true);
+  UPDATE tag_submissions SET status = 'rejected' WHERE id = tag_id;
+  IF NOT EXISTS (SELECT 1 FROM notifications WHERE user_id = actor AND from_user_id = admin_id AND type = 'tag_review_result' AND excerpt LIKE '%test%') THEN
+    RAISE EXCEPTION 'tag review notification missing';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', actor::text, true);
+  INSERT INTO notifications (user_id, type, page, excerpt)
+    SELECT actor, 'test_pagination', '', '' FROM generate_series(1, 55);
+  SELECT count(*) INTO actual FROM get_notifications_page(NULL, NULL, 'test_pagination');
+  IF actual <> 50 THEN RAISE EXCEPTION 'first page count: %', actual; END IF;
+  SELECT created_at, id INTO first_time, first_id FROM get_notifications_page(NULL, NULL, 'test_pagination') ORDER BY created_at ASC, id ASC LIMIT 1;
+  SELECT count(*) INTO actual FROM get_notifications_page(first_time, first_id, 'test_pagination');
+  IF actual <> 5 THEN RAISE EXCEPTION 'second page count: %', actual; END IF;
+  SELECT get_user_stats(actor) INTO stats;
+  IF (stats->>'comments_count')::int <> (SELECT count(*) FROM comments WHERE author_id = actor AND deleted = false) OR
+     (stats->>'page_edits_count')::int <> (SELECT count(*) FROM wiki_revisions WHERE author_id = actor AND status = 'approved') + (SELECT count(*) FROM wiki_page_requests WHERE author_id = actor AND status = 'approved') THEN
+    RAISE EXCEPTION 'profile stats mismatch';
+  END IF;
+END $$;

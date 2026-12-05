@@ -25,7 +25,8 @@ Deno.serve(async (req) => {
   const [expiredResult, replacedResult] = await Promise.all([
     admin.from('file_slots')
       .select('id, storage_path, status')
-      .eq('status', 'active')
+      .in('status', ['active', 'expired'])
+      .is('deleted_at', null)
       .not('expires_at', 'is', null)
       .lte('expires_at', now.toISOString())
       .limit(100),
@@ -36,37 +37,26 @@ Deno.serve(async (req) => {
       .limit(100),
   ])
 
+  if (expiredResult.error || replacedResult.error) {
+    return json({ error: '无法读取待清理文件' }, 500)
+  }
+
   const rows = [
     ...(expiredResult.data ?? []),
     ...(replacedResult.data ?? []),
   ]
   let deleted = 0
+  let failed = 0
   for (const row of rows) {
     const { error: removeError } = await admin.storage.from('files').remove([row.storage_path])
-    if (removeError) continue
+    if (removeError) { failed++; continue }
     const update: Record<string, string> = { deleted_at: now.toISOString() }
     if (row.status === 'active') update.status = 'expired'
-    const { error: updateError } = await admin.from('file_slots').update(update).eq('id', row.id)
-    if (!updateError) deleted++
+    const { error: updateError } = await admin.from('file_slots').update(update).eq('id', row.id).eq('status', row.status)
+    if (updateError) failed++
+    else deleted++
   }
 
-  // Remove abandoned signed uploads that never reached register_file_slot.
-  const cutoff = new Date(now.getTime() - 60 * 60 * 1000).toISOString()
-  const { data: objects } = await admin.schema('storage').from('objects')
-    .select('name, created_at')
-    .eq('bucket_id', 'files')
-    .lt('created_at', cutoff)
-    .limit(100)
-  let orphaned = 0
-  for (const object of objects ?? []) {
-    const { data: known } = await admin.from('file_slots')
-      .select('id')
-      .eq('storage_path', object.name)
-      .maybeSingle()
-    if (known) continue
-    const { error } = await admin.storage.from('files').remove([object.name])
-    if (!error) orphaned++
-  }
-
-  return json({ deleted, orphaned })
+  // shortcut: abandoned uploads remain, add coordinated upload registration before deleting them.
+  return json({ deleted, failed }, failed ? 500 : 200)
 })

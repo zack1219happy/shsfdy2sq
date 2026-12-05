@@ -8,14 +8,23 @@ import type { BenbenPost } from '@/types/benben'
    与论坛/广场一致：所有读写都走 RPC，前端没有任何表权限。
    ============================================================= */
 
-/** 拉取犇犇流（按时间倒序，最多 limit 条） */
-export async function fetchBenbenFeed(limit = 20): Promise<BenbenPost[]> {
-  const { data, error } = await supabase.rpc('get_benben_feed', { p_limit: limit })
+/** 按时间倒序分页拉取犇犇流 */
+export async function fetchBenbenFeed(before?: BenbenPost): Promise<BenbenPost[]> {
+  const { data, error } = await supabase.rpc('get_benben_feed_page', {
+    p_before_time: before?.created_at ?? null,
+    p_before_id: before?.id ?? null,
+  })
   if (error) throw new Error('获取犇犇失败: ' + error.message)
   return (data ?? []) as BenbenPost[]
 }
 
-/** 发射一条犇犇，返回新记录的 id（+1 积分在数据库侧完成） */
+export async function fetchBenbenById(id: string): Promise<BenbenPost | null> {
+  const { data, error } = await supabase.rpc('get_benben_by_id', { p_id: id })
+  if (error) throw new Error('获取犇犇失败: ' + error.message)
+  return (data?.[0] as BenbenPost | undefined) ?? null
+}
+
+/** 发射一条犇犇，返回新记录的 id */
 export async function createBenben(content: string): Promise<string> {
   const { data, error } = await supabase.rpc('create_benben', { p_content: content.trim() })
   if (error) throw new Error('发射失败: ' + error.message)

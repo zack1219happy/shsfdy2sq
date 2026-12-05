@@ -1,0 +1,1 @@
+GRANT SELECT, UPDATE ON public.file_slots TO service_role;

@@ -87,7 +87,14 @@ export type NotificationType =
     | 'wiki_page_request_pending'
     | 'wiki_review_approved'
     | 'wiki_review_rejected'
+    | 'moderation_reviewed'
+    | 'follow_new_post'
+    | 'follow_new_article'
+    | 'follow_new_benben'
     | 'tag_submission_pending'
+    | 'tag_review_result'
+    | 'new_follower'
+    | 'benben_like'
 
 export interface ForumNotification extends Notification {
   type: NotificationType

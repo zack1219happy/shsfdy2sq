@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
 import { UserName } from '@/components/UserName'
-import { createBenben, deleteBenben, fetchBenbenFeed, toggleBenbenLike } from '@/lib/api/benben'
+import { createBenben, deleteBenben, fetchBenbenById, fetchBenbenFeed, toggleBenbenLike } from '@/lib/api/benben'
 import { formatDate } from '@/lib/forum'
 import { showWarningToast } from '@/lib/toast'
 import { BENBEN_MAX_LENGTH, type BenbenPost } from '@/types/benben'
@@ -22,7 +22,7 @@ const MarkdownEditor = dynamic(
 
    一条犇犇 = 一段 Markdown（支持 [[…]]、@、表情包）。
    点「回复」会把整条犇犇作为引用行 `|| @作者: 内容` 追加到编辑器。
-   发一条 +1 积分由数据库侧完成，前端不展示积分。
+   每日第一条获得 2 积分，由数据库侧完成。
    ============================================================== */
 
 export default function BenbenSection() {
@@ -31,14 +31,25 @@ export default function BenbenSection() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
   const composerRef = useRef<HTMLDivElement>(null)
 
   /** 首页不该被一个失败的接口刷红，这里失败就安静地显示一行提示 */
   const loadFeed = () =>
-    fetchBenbenFeed()
-      .then((next) => {
-        setPosts(next)
+    Promise.all([
+      fetchBenbenFeed(),
+      (() => {
+        const id = new URLSearchParams(window.location.search).get('benben')
+        return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+          ? fetchBenbenById(id) : Promise.resolve(null)
+      })(),
+    ])
+      .then(([next, target]) => {
+        setPosts(target && !next.some(post => post.id === target.id) ? [target, ...next] : next)
+        setHasMore(next.length === 20)
         setError(false)
+        if (target) window.setTimeout(() => document.getElementById(`benben-${target.id}`)?.scrollIntoView(), 0)
       })
       .catch((e: unknown) => {
         setError(true)
@@ -52,6 +63,20 @@ export default function BenbenSection() {
 
   /** 发射 / 删除后重新拉一次列表（不经过 loading 态，避免闪烁） */
   const refreshFeed = () => loadFeed()
+
+  const loadMore = async () => {
+    if (loadingMore || !posts.length) return
+    setLoadingMore(true)
+    try {
+      const next = await fetchBenbenFeed(posts[posts.length - 1])
+      setPosts((prev) => [...prev, ...next.filter((post) => !prev.some((item) => item.id === post.id))])
+      setHasMore(next.length === 20)
+    } catch {
+      showWarningToast('加载更多犇犇失败，请重试')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
 
   const tooLong = draft.length > BENBEN_MAX_LENGTH
   const canSubmit = draft.trim().length > 0 && !tooLong && !submitting
@@ -104,7 +129,7 @@ export default function BenbenSection() {
   }
 
   return (
-    <section className={styles.section}>
+    <section id="benben" className={styles.section}>
       <h2 className={styles.sectionTitle}>
         <FaIcon name="laugh-beam" /> 犇犇
       </h2>
@@ -120,7 +145,7 @@ export default function BenbenSection() {
           />
         </div>
         <div className={styles.composerBar}>
-          <span className={styles.hint}>支持 Markdown、@ 和表情包，Ctrl/⌘ + Enter 发射</span>
+          <span className={styles.hint}>支持 Markdown、@ 和表情包，Ctrl/⌘ + Enter 发射；每天第一条 +2 积分</span>
           <span className={`${styles.counter} ${tooLong ? styles.counterOver : ''}`}>
             {draft.length} / {BENBEN_MAX_LENGTH}
           </span>
@@ -145,7 +170,7 @@ export default function BenbenSection() {
       ) : (
         <div className={styles.feed}>
           {posts.map((post) => (
-            <article key={post.id} className={styles.post}>
+            <article key={post.id} id={`benben-${post.id}`} className={styles.post}>
               <div className={styles.postMeta}>
                 <UserName username={post.author_username} userId={post.author_id} />
                 <span className={styles.time}>{formatDate(post.created_at)}</span>
@@ -179,6 +204,7 @@ export default function BenbenSection() {
               </div>
             </article>
           ))}
+          {hasMore && <button className={styles.retry} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多'}</button>}
         </div>
       )}
     </section>

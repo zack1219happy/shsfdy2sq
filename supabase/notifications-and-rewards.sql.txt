@@ -1,0 +1,344 @@
+CREATE OR REPLACE FUNCTION public.approve_tag_submission(p_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_item_id  uuid;
+  v_value    text;
+  v_color    text;
+  v_price    integer;
+  v_author   uuid;
+BEGIN
+  IF auth.uid() IS NULL OR auth.uid() NOT IN (SELECT id FROM wiki_users WHERE role IN ('admin', 'super_admin')) THEN
+    RETURN jsonb_build_object('success', false, 'message', '无权限');
+  END IF;
+
+  SELECT ts.value, ts.tag_color, ts.price, ts.author_id
+    INTO v_value, v_color, v_price, v_author
+  FROM tag_submissions ts
+  WHERE ts.id = p_id AND ts.status = 'pending' FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'message', '投稿不存在或已处理');
+  END IF;
+
+  INSERT INTO shop_items (item_type, name, value, price, tag_color, available, contributor_id)
+  VALUES ('tag', v_value, v_value, v_price, v_color, true, v_author)
+  RETURNING id INTO v_item_id;
+
+  UPDATE tag_submissions SET status = 'approved' WHERE id = p_id;
+
+  RETURN jsonb_build_object('success', true, 'message', '已上架「' || v_value || '」', 'item_id', v_item_id::text);
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.approve_wiki_page_request(p_request_id uuid, p_title text DEFAULT NULL::text, p_content text DEFAULT NULL::text, p_points integer DEFAULT 0)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_slug text; v_title text; v_content text; v_frontmatter jsonb;
+  v_author_id uuid; v_uid uuid; v_role text; v_points int; v_note text := '';
+begin
+  v_uid := auth.uid();
+  if v_uid is null then raise exception 'no permission'; end if;
+  select wu.role into v_role from wiki_users wu where wu.id = v_uid;
+  if v_role is null or v_role not in ('admin','super_admin') then raise exception 'no permission'; end if;
+
+  select r.slug, r.title, r.content, r.frontmatter, r.author_id
+  into v_slug, v_title, v_content, v_frontmatter, v_author_id
+  from wiki_page_requests r
+  where r.id = p_request_id and r.status = 'pending' FOR UPDATE;
+  if not found then raise exception '请求不存在或已处理'; end if;
+
+  v_points := greatest(0, least(coalesce(p_points, 0), 1000));
+
+  v_title := coalesce(p_title, v_title);
+  v_content := coalesce(p_content, v_content);
+
+  if exists (select 1 from wiki_pages where slug = v_slug) then
+    raise exception '该页面路径已被使用，请检查';
+  end if;
+
+  insert into wiki_pages (slug, title, content, frontmatter, revision, updated_at, updated_by)
+  values (v_slug, v_title, v_content, v_frontmatter, 1, now(), v_uid);
+
+  insert into wiki_revisions (slug, title, content, frontmatter, author_id, status, reviewer_id, reviewed_at, base_revision)
+  values (v_slug, v_title, v_content, v_frontmatter, v_author_id, 'approved', v_uid, now(), 1);
+
+  update wiki_page_requests set
+    status = 'approved',
+    reviewer_id = v_uid,
+    reviewed_at = now()
+  where id = p_request_id;
+
+  if v_author_id is not null and v_points > 0 then
+    update wiki_users set total_points = coalesce(total_points, 0) + v_points
+    where id = v_author_id;
+    insert into points_transactions (user_id, amount, reason, reference_id)
+    values (v_author_id, v_points, 'wiki_reward', p_request_id);
+    v_note := '，获得 ' || v_points || ' 积分';
+  end if;
+
+  if v_author_id is not null then
+    insert into notifications (user_id, from_user_id, page, excerpt, type)
+    values (v_author_id, v_uid, 'wiki/' || v_slug,
+      '你的新建页面「' || v_title || '」已通过审核 ✅' || v_note,
+      'wiki_review_approved');
+  end if;
+
+  return true;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.approve_wiki_revision(p_revision_id uuid, p_title text DEFAULT NULL::text, p_content text DEFAULT NULL::text, p_frontmatter jsonb DEFAULT NULL::jsonb, p_points integer DEFAULT 0)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_slug text; v_rev_title text; v_rev_content text; v_rev_frontmatter jsonb;
+  v_author_id uuid; v_page_title text; v_uid uuid; v_role text;
+  v_points int; v_note text := '';
+begin
+  v_uid := auth.uid();
+  if v_uid is null then raise exception 'no permission'; end if;
+  select wu.role into v_role from wiki_users wu where wu.id = v_uid;
+  if v_role is null or v_role not in ('admin','super_admin') then raise exception 'no permission'; end if;
+  select r.slug, r.title, r.content, r.frontmatter, r.author_id, p.title
+  into v_slug, v_rev_title, v_rev_content, v_rev_frontmatter, v_author_id, v_page_title
+  from wiki_revisions r join wiki_pages p on p.slug = r.slug
+  where r.id = p_revision_id and r.status = 'pending' FOR UPDATE OF r;
+  if not found then raise exception 'not found'; end if;
+
+  v_points := greatest(0, least(coalesce(p_points, 0), 1000));
+
+  v_rev_title := coalesce(p_title, v_rev_title);
+  v_rev_content := coalesce(p_content, v_rev_content);
+  v_rev_frontmatter := coalesce(p_frontmatter, v_rev_frontmatter);
+  update wiki_pages set title = v_rev_title, content = v_rev_content,
+    frontmatter = v_rev_frontmatter, revision = revision + 1,
+    updated_at = now(), updated_by = v_uid
+  where slug = v_slug;
+  update wiki_revisions set status = 'approved', reviewer_id = v_uid, reviewed_at = now()
+  where id = p_revision_id;
+
+  -- 奖励积分：除了数额为 0，一律发放（自己审自己的提交同样计分）
+  if v_author_id is not null and v_points > 0 then
+    update wiki_users set total_points = coalesce(total_points, 0) + v_points
+    where id = v_author_id;
+    insert into points_transactions (user_id, amount, reason, reference_id)
+    values (v_author_id, v_points, 'wiki_reward', p_revision_id);
+    v_note := '，获得 ' || v_points || ' 积分';
+  end if;
+
+  if v_author_id is not null then
+    insert into notifications (user_id, from_user_id, page, excerpt, type)
+    values (v_author_id, v_uid, 'wiki/' || v_slug,
+      '你在页面「' || v_page_title || '」的编辑已通过审核 ✅' || v_note,
+      'wiki_review_approved');
+  end if;
+  return true;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.reject_tag_submission(p_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_value text;
+BEGIN
+  IF auth.uid() IS NULL OR auth.uid() NOT IN (SELECT id FROM wiki_users WHERE role IN ('admin', 'super_admin')) THEN
+    RETURN jsonb_build_object('success', false, 'message', '无权限');
+  END IF;
+
+  SELECT value INTO v_value FROM tag_submissions WHERE id = p_id AND status = 'pending' FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', false, 'message', '投稿不存在或已处理');
+  END IF;
+
+  UPDATE tag_submissions SET status = 'rejected' WHERE id = p_id;
+
+  RETURN jsonb_build_object('success', true, 'message', '已驳回');
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.reject_wiki_page_request(p_request_id uuid, p_comment text DEFAULT ''::text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_slug text; v_title text; v_author_id uuid; v_uid uuid; v_role text;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'no permission'; END IF;
+  SELECT wu.role INTO v_role FROM wiki_users wu WHERE wu.id = v_uid;
+  IF v_role IS NULL OR v_role NOT IN ('admin','super_admin') THEN RAISE EXCEPTION 'no permission'; END IF;
+
+  SELECT r.slug, r.title, r.author_id
+  INTO v_slug, v_title, v_author_id
+  FROM wiki_page_requests r
+  WHERE r.id = p_request_id AND r.status = 'pending' FOR UPDATE;
+
+  IF NOT FOUND THEN RETURN false; END IF;
+
+  UPDATE wiki_page_requests SET
+    status = 'rejected',
+    reviewer_id = v_uid,
+    reviewed_at = now(),
+    review_comment = COALESCE(p_comment, '')
+  WHERE id = p_request_id AND status = 'pending';
+
+  IF v_author_id IS NOT NULL AND v_author_id <> v_uid THEN
+    INSERT INTO notifications (user_id, from_user_id, page, excerpt, type)
+    VALUES (v_author_id, v_uid, 'wiki/' || v_slug,
+      '你的新建页面「' || v_title || '」已被驳回 ❌' ||
+        CASE WHEN p_comment IS NOT NULL AND p_comment <> '' THEN ' 原因：' || p_comment ELSE '' END,
+      'wiki_review_rejected');
+  END IF;
+
+  RETURN FOUND;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.reject_wiki_revision(p_revision_id uuid, p_comment text DEFAULT ''::text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_slug text; v_author_id uuid; v_page_title text; v_uid uuid; v_role text;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'no permission'; END IF;
+  SELECT wu.role INTO v_role FROM wiki_users wu WHERE wu.id = v_uid;
+  IF v_role IS NULL OR v_role NOT IN ('admin','super_admin') THEN RAISE EXCEPTION 'no permission'; END IF;
+  SELECT r.slug, r.author_id, p.title
+  INTO v_slug, v_author_id, v_page_title
+  FROM wiki_revisions r JOIN wiki_pages p ON p.slug = r.slug
+  WHERE r.id = p_revision_id AND r.status = 'pending' FOR UPDATE OF r;
+  IF NOT FOUND THEN RETURN false; END IF;
+  UPDATE wiki_revisions SET status='rejected', reviewer_id=v_uid,
+    reviewed_at=now(), review_comment=COALESCE(p_comment,'')
+  WHERE id=p_revision_id AND status='pending';
+  IF v_author_id IS NOT NULL AND v_author_id <> v_uid THEN
+    INSERT INTO notifications (user_id, from_user_id, page, excerpt, type)
+    VALUES (v_author_id, v_uid, 'wiki/'||v_slug,
+      '你在页面「'||v_page_title||'」的编辑已被驳回 ❌'||
+        CASE WHEN p_comment IS NOT NULL AND p_comment <> '' THEN ' 原因：'||p_comment ELSE '' END,
+      'wiki_review_rejected');
+  END IF;
+  RETURN FOUND;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.create_benben(p_content text)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_id uuid;
+  v_content text := btrim(coalesce(p_content, ''));
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION '请先登录'; END IF;
+  IF v_content = '' OR char_length(v_content) > 300 THEN RAISE EXCEPTION '犇犇须为 1 至 300 字'; END IF;
+  PERFORM 1 FROM public.wiki_users WHERE id = v_uid FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION '用户不存在'; END IF;
+  INSERT INTO public.benben (author_id, content) VALUES (v_uid, v_content) RETURNING id INTO v_id;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.points_transactions
+    WHERE user_id = v_uid AND reason = 'benben'
+      AND created_at >= date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'
+      AND created_at < (date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai') + interval '1 day') AT TIME ZONE 'Asia/Shanghai'
+  ) THEN
+    UPDATE public.wiki_users SET total_points = coalesce(total_points, 0) + 2 WHERE id = v_uid;
+    INSERT INTO public.points_transactions (user_id, amount, reason, reference_id) VALUES (v_uid, 2, 'benben', v_id);
+  END IF;
+  RETURN v_id;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.get_benben_feed_page(p_before_time timestamptz DEFAULT NULL, p_before_id uuid DEFAULT NULL)
+RETURNS TABLE(id uuid, author_id uuid, author_username text, content text, created_at timestamptz,
+  like_count integer, liked_by_me boolean, is_mine boolean, can_delete boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public' AS $$
+  SELECT b.id, b.author_id, coalesce(u.username, '未知用户'), b.content, b.created_at,
+    (SELECT count(*)::int FROM benben_likes l WHERE l.benben_id = b.id),
+    EXISTS (SELECT 1 FROM benben_likes l WHERE l.benben_id = b.id AND l.user_id = auth.uid()),
+    b.author_id = auth.uid(),
+    b.author_id = auth.uid() OR EXISTS (SELECT 1 FROM wiki_users w WHERE w.id = auth.uid() AND w.role IN ('admin','super_admin'))
+  FROM benben b LEFT JOIN wiki_users u ON u.id = b.author_id
+  WHERE (p_before_time IS NULL AND p_before_id IS NULL)
+     OR (p_before_time IS NOT NULL AND p_before_id IS NOT NULL AND (b.created_at, b.id) < (p_before_time, p_before_id))
+  ORDER BY b.created_at DESC, b.id DESC LIMIT 20
+$$;
+
+CREATE OR REPLACE FUNCTION public.notify_followers_new_content()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_page text; v_excerpt text; v_type text;
+BEGIN
+  IF TG_TABLE_NAME = 'forum_posts' THEN
+    v_page := 'forum/' || NEW.id; v_excerpt := NEW.title; v_type := 'follow_new_post';
+  ELSIF TG_TABLE_NAME = 'plaza_articles' THEN
+    IF NOT NEW.is_public THEN RETURN NEW; END IF;
+    IF TG_OP = 'UPDATE' AND OLD.is_public THEN RETURN NEW; END IF;
+    v_page := 'plaza/' || NEW.slug; v_excerpt := NEW.title; v_type := 'follow_new_article';
+  ELSE
+    v_page := 'benben'; v_excerpt := left(NEW.content, 100); v_type := 'follow_new_benben';
+  END IF;
+  IF TG_TABLE_NAME = 'forum_posts' THEN
+    INSERT INTO notifications (user_id, from_user_id, page, excerpt, type)
+    SELECT f.follower_id, NEW.author_id, v_page, v_excerpt, v_type
+    FROM follows f WHERE f.following_id = NEW.author_id AND f.follower_id <> NEW.author_id
+      AND NOT (f.follower_id = ANY(coalesce(NEW.excluded_visibility, '{}'::uuid[])))
+      AND (NEW.agent_visible OR NOT EXISTS (SELECT 1 FROM wiki_agent_accounts a WHERE a.user_id = f.follower_id));
+  ELSE
+    INSERT INTO notifications (user_id, from_user_id, page, excerpt, type)
+    SELECT f.follower_id, NEW.author_id, v_page, v_excerpt, v_type
+    FROM follows f WHERE f.following_id = NEW.author_id AND f.follower_id <> NEW.author_id;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.notify_review_completed()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public' AS $$
+DECLARE v_description text;
+BEGIN
+  IF OLD.status <> 'pending' OR NEW.status NOT IN ('approved', 'rejected') OR auth.uid() IS NULL THEN RETURN NEW; END IF;
+  IF TG_TABLE_NAME = 'tag_submissions' THEN
+    v_description := '标签「' || NEW.value || '」';
+  ELSIF TG_TABLE_NAME = 'wiki_page_requests' THEN
+    v_description := '新页面「' || NEW.title || '」';
+  ELSE
+    v_description := '页面编辑「' || coalesce(NEW.title, NEW.slug) || '」';
+  END IF;
+  v_description := v_description || CASE NEW.status WHEN 'approved' THEN '（通过）' ELSE '（驳回）' END;
+  INSERT INTO notifications (user_id, from_user_id, page, excerpt, type)
+  SELECT id, auth.uid(), '', v_description, 'moderation_reviewed'
+  FROM wiki_users WHERE role IN ('admin', 'super_admin') AND id <> auth.uid();
+  RETURN NEW;
+END $$;
+
+REVOKE ALL ON FUNCTION public.notify_followers_new_content() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.notify_review_completed() FROM PUBLIC, anon, authenticated;
+
+CREATE TRIGGER follow_forum_post AFTER INSERT ON public.forum_posts FOR EACH ROW EXECUTE FUNCTION public.notify_followers_new_content();
+CREATE TRIGGER follow_plaza_article AFTER INSERT OR UPDATE OF is_public ON public.plaza_articles FOR EACH ROW EXECUTE FUNCTION public.notify_followers_new_content();
+CREATE TRIGGER follow_benben AFTER INSERT ON public.benben FOR EACH ROW EXECUTE FUNCTION public.notify_followers_new_content();
+CREATE TRIGGER review_complete_revision AFTER UPDATE OF status ON public.wiki_revisions FOR EACH ROW EXECUTE FUNCTION public.notify_review_completed();
+CREATE TRIGGER review_complete_page AFTER UPDATE OF status ON public.wiki_page_requests FOR EACH ROW EXECUTE FUNCTION public.notify_review_completed();
+CREATE TRIGGER review_complete_tag AFTER UPDATE OF status ON public.tag_submissions FOR EACH ROW EXECUTE FUNCTION public.notify_review_completed();

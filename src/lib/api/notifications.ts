@@ -20,17 +20,14 @@ export interface Notification {
   type: NotificationType
 }
 
-export async function fetchNotifications(): Promise<Notification[]> {
-  const { data, error } = await supabase.rpc('get_notifications_v2')
+export async function fetchNotifications(before?: Notification, type?: string | null): Promise<Notification[]> {
+  const { data, error } = await supabase.rpc('get_notifications_page', {
+    p_before_time: before?.created_at ?? null,
+    p_before_id: before?.id ?? null,
+    p_type: type ?? null,
+  })
   if (error) {
-    // 数据库迁移尚未执行时继续兼容旧函数，避免通知中心整体不可用。
-    const fallback = await supabase.rpc('get_notifications')
-    if (fallback.error) throw new Error('获取通知失败: ' + error.message)
-    return ((fallback.data ?? []) as Omit<Notification, 'target_title'>[]).map((n) => ({
-      ...n,
-      target_title: null,
-      type: n.type ?? 'comment_reply',
-    }))
+    throw new Error('获取通知失败: ' + error.message)
   }
   return ((data ?? []) as Notification[]).map((n: Notification) => ({
     ...n,
@@ -40,6 +37,8 @@ export async function fetchNotifications(): Promise<Notification[]> {
 }
 
 export async function getUnreadCount(): Promise<number> {
+  const { data: { session } } = await supabase.auth.getSession()
+  if (!session) return 0
   const { data, error } = await supabase.rpc('get_unread_count')
   if (error) return 0
   return (data as number) ?? 0

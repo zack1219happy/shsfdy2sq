@@ -6,6 +6,18 @@ import {
 } from '../src/lib/notification-text'
 
 test.describe('通知摘要', () => {
+  test('新关注、犇犇点赞和标签审核结果有明确摘要', () => {
+    const base = { from_username: '小明', page: '', excerpt: '标签「示例」（通过）', target_title: null }
+    expect(formatNotificationSummary({ ...base, type: 'new_follower' })).toBe('小明关注了你')
+    expect(formatNotificationSummary({ ...base, type: 'benben_like' })).toBe('小明赞了你的犇犇')
+    expect(formatNotificationSummary({ ...base, type: 'tag_review_result' })).toBe('管理员 小明 已审核你的标签「示例」（通过）')
+  })
+  test('关注更新和管理员审核结果说明发送人和内容', () => {
+    const base = { from_username: '小明', page: '', excerpt: '标签「示例」（通过）', target_title: null }
+    expect(formatNotificationSummary({ ...base, type: 'moderation_reviewed' })).toBe('管理员 小明 已审核标签「示例」（通过）')
+    expect(formatNotificationSummary({ ...base, type: 'follow_new_benben', excerpt: '大家好' })).toBe('小明发布了犇犇：大家好')
+    expect(formatNotificationSummary({ ...base, type: 'follow_new_article', excerpt: '新文章' })).toBe('小明发布了文章：新文章')
+  })
   test('评论摘要包含发送人、目标标题和消息', () => {
     const summary = formatNotificationSummary({
       from_username: 'sample-user',

@@ -163,6 +163,20 @@ export function formatNotificationSummary(notification: NotificationSummaryInput
       return message
     case 'tag_submission_pending':
       return `${actor}申请创建标签：${message}`
+    case 'tag_review_result':
+      return `管理员 ${actor} 已审核你的${message}`
+    case 'new_follower':
+      return `${actor}关注了你`
+    case 'benben_like':
+      return `${actor}赞了你的犇犇`
+    case 'moderation_reviewed':
+      return `管理员 ${actor} 已审核${message}`
+    case 'follow_new_post':
+      return `${actor}发布了帖子：${message}`
+    case 'follow_new_article':
+      return `${actor}发布了文章：${message}`
+    case 'follow_new_benben':
+      return `${actor}发布了犇犇：${message}`
     case 'wish_new':
       return `${actor}提交了新的许愿：${title || message}`
     case 'comment_reply':
