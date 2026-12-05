@@ -1,14 +1,20 @@
 /**
  * 认证逻辑层 — Supabase Auth 驱动
  */
-import { supabase } from "./supabase";
+import { AUTH_STORAGE_PREFIX, supabase } from "./supabase";
+import { isAuthSessionMissingError, type AuthError } from "@supabase/supabase-js";
+import { SHANGHAI_TIME_ZONE } from "./constants";
 
-const SESSION_KEY = "wiki_session";
+export const SESSION_KEY = "wiki_session";
+export const SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+let sessionRevision = 0;
+let lastVerified: { userId: string; at: number } | null = null;
+let pendingCheck: { revision: number; promise: Promise<void> } | null = null;
 const RPC_FALLBACK_SESSION_KEY = "wiki_rpc_fallback";
 const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTH_STORAGE_KEYS = [
-  "sb-iiiyoafpzfqxpaqheojg-auth-token",
-  "sb-iiiyoafpzfqxpaqheojg-provider-token",
+  `${AUTH_STORAGE_PREFIX}-auth-token`,
+  `${AUTH_STORAGE_PREFIX}-provider-token`,
 ] as const;
 const SESSION_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -56,6 +62,7 @@ export function clearSession(): void {
   if (typeof window === "undefined") return;
   clearStoredSession();
   void supabase.auth.signOut().catch(() => {});
+  notifySessionChanged();
 }
 
 /**
@@ -99,18 +106,36 @@ interface CurrentUserRow {
   name: string;
   student_id: string;
   role: string;
+  banned_until: string | null;
 }
 
 export function clearStoredSession(): void {
   if (typeof window === "undefined") return;
+  sessionRevision++;
+  lastVerified = null;
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
   for (const key of AUTH_STORAGE_KEYS) localStorage.removeItem(key);
 }
 
-function clearLocalAuthSession(): void {
+function notifySessionChanged(bannedUntil?: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('user-session-changed', { detail: { bannedUntil } }));
+  }
+}
+
+function clearLocalAuthSession(bannedUntil?: string): void {
   clearStoredSession();
   void supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+  notifySessionChanged(bannedUntil);
+}
+
+// 只把服务端明确返回的无效凭证视为退登依据；未知错误及网络错误不销毁会话。
+function isInvalidAuthError(error: AuthError): boolean {
+  return isAuthSessionMissingError(error) || [
+    'bad_jwt', 'session_not_found', 'user_not_found',
+    'refresh_token_not_found', 'refresh_token_already_used', 'user_banned',
+  ].includes(error.code ?? '');
 }
 
 function normalizeIp(value: unknown): string | null {
@@ -178,16 +203,8 @@ export async function login(
   });
 
   if (error) {
-    const errorDetails = [
-      error.message,
-      error.code ? `code: ${error.code}` : null,
-      error.details || null,
-      error.hint ? `hint: ${error.hint}` : null,
-    ].filter(Boolean).join(' | ')
-    return {
-      success: false,
-      message: errorDetails || 'Unknown Supabase login RPC error',
-    };
+    console.warn('[auth] login RPC failed', error.code)
+    return { success: false, message: '登录服务暂时不可用，请稍后重试' };
   }
 
   const user = (data as LoginUserRow[])?.[0];
@@ -214,7 +231,7 @@ export async function login(
       return { success: false, message: "账号当前无法登录，请稍后重试" };
     }
     const until = new Date(bannedUntil);
-    const fmt = until.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+    const fmt = until.toLocaleString('zh-CN', { timeZone: SHANGHAI_TIME_ZONE, hour12: false });
     return {
       success: false,
       message: `您因恶意盗号被封禁至 ${fmt}`,
@@ -290,34 +307,64 @@ export async function login(
     role: user.role || "user",
     loginTime: new Date().toISOString(),
   };
+  sessionRevision++;
+  lastVerified = { userId: session.userId, at: Date.now() };
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   return { success: true, message: "登录成功" };
 }
 
-export async function tryRestoreSessionFromAuth(): Promise<void> {
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) {
-    clearLocalAuthSession();
-    return;
-  }
+/** 所有页面共享同一次检查，并在五分钟内复用最近成功的结果。 */
+export function tryRestoreSessionFromAuth(force = false): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  const previous = getSession();
+  const rawSession = localStorage.getItem(SESSION_KEY);
+  const revision = sessionRevision;
+  const stillCurrent = () => revision === sessionRevision && localStorage.getItem(SESSION_KEY) === rawSession;
 
-  const { data, error } = await supabase.rpc('get_current_user');
-  const current = (data as CurrentUserRow[])?.[0];
-  if (error || !current || current.id !== user.id) {
-    clearLocalAuthSession();
-    return;
-  }
+  if (pendingCheck?.revision === revision) return pendingCheck.promise;
+  if (!force && previous && lastVerified?.userId === previous.userId &&
+      Date.now() - lastVerified.at < SESSION_CHECK_INTERVAL_MS) return Promise.resolve();
 
-  const restored: UserSession = {
-    userId: current.id,
-    username: current.username,
-    studentId: current.student_id,
-    name: current.name,
-    role: current.role,
-    loginTime: new Date().toISOString(),
-  };
-  localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
-  localStorage.setItem(SESSION_KEY, JSON.stringify(restored));
+  const promise = (async () => {
+    try {
+      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      if (!stillCurrent()) return;
+      if (authError) {
+        if (isInvalidAuthError(authError)) clearLocalAuthSession();
+        return;
+      }
+      if (!user) { clearLocalAuthSession(); return; }
+
+      const { data, error } = await supabase.rpc('get_current_session_state');
+      if (!stillCurrent()) return;
+      // RPC 失败不能证明账号失效；保留会话，待下次检查。
+      if (error) return;
+      const current = (data as CurrentUserRow[])?.[0];
+      if (!current || current.id !== user.id) { clearLocalAuthSession(); return; }
+      if (current.banned_until) { clearLocalAuthSession(current.banned_until); return; }
+
+      const restored: UserSession = {
+        userId: current.id,
+        username: current.username,
+        studentId: current.student_id,
+        name: current.name,
+        role: current.role,
+        loginTime: new Date().toISOString(),
+      };
+      localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
+      localStorage.setItem(SESSION_KEY, JSON.stringify(restored));
+      lastVerified = { userId: restored.userId, at: Date.now() };
+      if (!previous || previous.userId !== restored.userId || previous.username !== restored.username ||
+          previous.role !== restored.role || previous.name !== restored.name ||
+          previous.studentId !== restored.studentId) notifySessionChanged();
+    } catch {
+      // 断网、超时等异常均保留当前会话。不得在此退登。
+    }
+  })().finally(() => {
+    if (pendingCheck?.promise === promise) pendingCheck = null;
+  });
+  pendingCheck = { revision, promise };
+  return promise;
 }
 
 export async function logout(): Promise<void> {
@@ -331,6 +378,9 @@ export async function setPassword(
 ): Promise<LoginResult> {
   const currentSession = getSession();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError && !isInvalidAuthError(authError)) {
+    return { success: false, message: "暂时无法验证登录状态，请检查网络后重试" };
+  }
   if (authError || !user || !currentSession || user.id !== currentSession.userId) {
     clearLocalAuthSession();
     return { success: false, message: "登录会话已失效，请重新登录" };
@@ -369,6 +419,9 @@ export async function changeUsername(
 ): Promise<LoginResult> {
   const session = getSession();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError && !isInvalidAuthError(authError)) {
+    return { success: false, message: "暂时无法验证登录状态，请检查网络后重试" };
+  }
   if (authError || !user || !session || user.id !== session.userId) {
     clearLocalAuthSession();
     return { success: false, message: "登录会话已失效，请重新登录" };
@@ -386,6 +439,7 @@ export async function changeUsername(
   if (storedSession) {
     storedSession.username = newUsername.trim();
     localStorage.setItem(SESSION_KEY, JSON.stringify(storedSession));
+    notifySessionChanged();
   }
   return { success: true, message: "用户名修改成功" };
 }

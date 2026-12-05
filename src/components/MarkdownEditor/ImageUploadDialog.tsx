@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
+import { createUploadId } from '@/lib/upload-id'
 import FaIcon from '@/components/FaIcon'
 import styles from '@/styles/markdown-editor.module.css'
 
@@ -25,17 +26,6 @@ const ALLOWED_TYPES = new Set([
   'image/avif',
 ])
 
-function createUploadId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
-
 /* ---------- Props ---------- */
 
 interface Props {
@@ -51,7 +41,9 @@ interface Props {
 function convertToWebP(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const img = new Image()
+    const url = URL.createObjectURL(file)
     img.onload = () => {
+      URL.revokeObjectURL(url)
       let { width, height } = img
       // 等比例缩放
       if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
@@ -78,8 +70,8 @@ function convertToWebP(file: File): Promise<Blob> {
         WEBP_QUALITY,
       )
     }
-    img.onerror = () => reject(new Error('图片加载失败'))
-    img.src = URL.createObjectURL(file)
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片加载失败')) }
+    img.src = url
   })
 }
 
@@ -130,7 +122,7 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
 
     // 大小校验
     if (file.size > MAX_FILE_SIZE) {
-      setError(`文件超过 5MB 限制（当前 ${(file.size / 1024 / 1024).toFixed(1)}MB）`)
+      setError(`文件超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB 限制（当前 ${(file.size / 1024 / 1024).toFixed(1)}MB）`)
       return
     }
 
@@ -303,7 +295,7 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
               或 Ctrl+V 粘贴 / 拖拽文件到此处
             </span>
             <span className={styles.uploadZoneSubtext}>
-              支持 JPEG/PNG/WebP/BMP/GIF，≤5MB，自动转换为 WebP
+              支持 JPEG/PNG/WebP/BMP/GIF，≤{MAX_FILE_SIZE / (1024 * 1024)}MB，自动转换为 WebP
             </span>
           </div>
         )}

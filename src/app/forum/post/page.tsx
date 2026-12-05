@@ -131,6 +131,7 @@ export default function ForumPostPage() {
         key: `forum_edit_${postId}`,
         data: { title: editTitle, content: editContent, excludedUserIds: editExcludedIds, agentVisible: editAgentVisible },
         enabled: editing && editHasContent,
+        active: editing,
     })
 
     const startEdit = () => {

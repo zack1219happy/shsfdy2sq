@@ -9,6 +9,7 @@
 import { Sha256 } from '@aws-crypto/sha256-browser'
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
+import { createUploadId } from '@/lib/upload-id'
 
 const MAX_FILE_SIZE = 2 * 1024 * 1024
 const MAX_DIMENSION = 512
@@ -22,17 +23,6 @@ const ALLOWED_TYPES = new Set([
   'image/bmp',
   'image/avif',
 ])
-
-function createUploadId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0
-    const v = c === 'x' ? r : (r & 0x3) | 0x8
-    return v.toString(16)
-  })
-}
 
 export interface PreparedEmojiImage {
   blob: Blob
@@ -55,9 +45,10 @@ export async function sha256Hex(blob: Blob): Promise<string> {
 function loadImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('图片读取失败'))
-    img.src = URL.createObjectURL(file)
+    const url = URL.createObjectURL(file)
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img) }
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片读取失败')) }
+    img.src = url
   })
 }
 
@@ -69,7 +60,7 @@ export async function prepareEmojiFile(file: File): Promise<PreparedEmojiImage> 
     throw new Error('不支持的图片格式，支持 PNG / JPEG / WebP / GIF / BMP / AVIF')
   }
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error(`图片超过 2MB 限制（当前 ${(file.size / 1024 / 1024).toFixed(2)}MB）`)
+    throw new Error(`图片超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB 限制（当前 ${(file.size / 1024 / 1024).toFixed(2)}MB）`)
   }
 
   const animated = file.type === 'image/gif'
@@ -97,7 +88,7 @@ export async function prepareEmojiFile(file: File): Promise<PreparedEmojiImage> 
   })
 
   if (blob.size > MAX_FILE_SIZE) {
-    throw new Error('图片压缩后仍超过 2MB，请换一张小一点的图')
+    throw new Error(`图片压缩后仍超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB，请换一张小一点的图`)
   }
 
   const hash = await sha256Hex(blob)

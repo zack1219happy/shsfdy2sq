@@ -1,3 +1,4 @@
+import { UUID_PATTERN } from '@/lib/constants'
 import type { NotificationType } from '@/types/gist'
 
 export interface NotificationSummaryInput {
@@ -17,9 +18,9 @@ export interface NotificationTarget {
 }
 
 const MODERATION_ROUTE_PATTERNS: Partial<Record<NotificationType, RegExp>> = {
-    wiki_revision_pending: /^admin\/revisions\?id=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
-    wiki_page_request_pending: /^admin\/revisions\?tab=requests&rid=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
-    tag_submission_pending: /^user\/shop\?submission=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+    wiki_revision_pending: new RegExp(String.raw`^admin/revisions\?id=(${UUID_PATTERN})$`, 'i'),
+    wiki_page_request_pending: new RegExp(String.raw`^admin/revisions\?tab=requests&rid=(${UUID_PATTERN})$`, 'i'),
+    tag_submission_pending: new RegExp(String.raw`^user/shop\?submission=(${UUID_PATTERN})$`, 'i'),
 }
 
 function clean(value: string | null | undefined): string {
@@ -35,9 +36,7 @@ function decode(value: string): string {
 }
 
 export function isModerationNotificationType(type: NotificationType): boolean {
-    return type === 'wiki_revision_pending' ||
-        type === 'wiki_page_request_pending' ||
-        type === 'tag_submission_pending'
+    return Object.prototype.hasOwnProperty.call(MODERATION_ROUTE_PATTERNS, type)
 }
 
 /** Build a same-site link for the supported review-notification destinations. */
@@ -48,59 +47,35 @@ export function getModerationNotificationHref(
     cacheBust: number,
 ): string | undefined {
     const route = clean(page)
-    const routePattern = MODERATION_ROUTE_PATTERNS[type]
+    const routePattern = isModerationNotificationType(type) ? MODERATION_ROUTE_PATTERNS[type] : undefined
     if (!route || !routePattern?.test(route)) return undefined
 
     const prefix = basePath.replace(/\/+$/, '')
     return `${prefix}/${route}&_=${cacheBust}`
 }
 
+// 旧格式必须在对应的新格式前匹配。
+const NOTIFICATION_TARGET_ROUTES: ReadonlyArray<readonly [string, NotificationTargetKind, string]> = [
+  ['forum/post?id=', 'forum', 'forum/'],
+  ['forum/', 'forum', 'forum/'],
+  ['plaza/post?slug=', 'plaza', 'plaza/'],
+  ['plaza/', 'plaza', 'plaza/'],
+  ['wishes/', 'wish', 'wishes/'],
+  ['user/', 'user', 'user/'],
+  ['wiki/', 'wiki', 'wiki/'],
+  ['agreement/', 'agreement', 'agreement/'],
+  ['dm/', 'dm', 'dm?conv='],
+]
+
 /** 将新旧两种通知页面格式统一成详情页所需的目标。 */
 export function getNotificationTarget(page: string | null | undefined): NotificationTarget | null {
   const value = clean(page)
   if (!value) return null
 
-  if (value.startsWith('forum/post?id=')) {
-    const key = decode(value.slice('forum/post?id='.length))
-    return key ? { kind: 'forum', key, canonicalPage: `forum/${key}` } : null
-  }
-  if (value.startsWith('forum/')) {
-    const key = decode(value.slice('forum/'.length))
-    return key ? { kind: 'forum', key, canonicalPage: `forum/${key}` } : null
-  }
-
-  if (value.startsWith('plaza/post?slug=')) {
-    const key = decode(value.slice('plaza/post?slug='.length))
-    return key ? { kind: 'plaza', key, canonicalPage: `plaza/${key}` } : null
-  }
-  if (value.startsWith('plaza/')) {
-    const key = decode(value.slice('plaza/'.length))
-    return key ? { kind: 'plaza', key, canonicalPage: `plaza/${key}` } : null
-  }
-
-  if (value.startsWith('wishes/')) {
-    const key = decode(value.slice('wishes/'.length))
-    return key ? { kind: 'wish', key, canonicalPage: `wishes/${key}` } : null
-  }
-
-  if (value.startsWith('user/')) {
-    const key = decode(value.slice('user/'.length))
-    return key ? { kind: 'user', key, canonicalPage: `user/${key}` } : null
-  }
-
-  if (value.startsWith('wiki/')) {
-    const key = decode(value.slice('wiki/'.length))
-    return key ? { kind: 'wiki', key, canonicalPage: `wiki/${key}` } : null
-  }
-
-  if (value.startsWith('agreement/')) {
-    const key = decode(value.slice('agreement/'.length))
-    return key ? { kind: 'agreement', key, canonicalPage: `agreement/${key}` } : null
-  }
-
-  if (value.startsWith('dm/')) {
-    const key = decode(value.slice('dm/'.length))
-    return key ? { kind: 'dm', key, canonicalPage: `dm?conv=${key}` } : null
+  for (const [prefix, kind, canonicalPrefix] of NOTIFICATION_TARGET_ROUTES) {
+    if (!value.startsWith(prefix)) continue
+    const key = decode(value.slice(prefix.length))
+    return key ? { kind, key, canonicalPage: canonicalPrefix + key } : null
   }
 
   if (value === 'emoji') {

@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -267,7 +268,7 @@ function PinnedPostCard({ post, onClick, onRefresh }: {
 }) {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const session = getSession()
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     if (!isAdmin) return
@@ -320,7 +321,7 @@ function PostCard({ post, onClick, onRefresh }: { post: ForumPost; onClick: () =
   const score = post.upvotes - post.downvotes
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const session = getSession()
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     if (!isAdmin) return

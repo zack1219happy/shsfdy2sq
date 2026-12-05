@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getSession } from '@/lib/auth'
@@ -8,7 +9,7 @@ import styles from '@/styles/admin.module.css'
 export default function AdminPage() {
   const router = useRouter()
   const [session] = useState(getSession())
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
 
   useEffect(() => {
     // 自动跳转到 revisions 页

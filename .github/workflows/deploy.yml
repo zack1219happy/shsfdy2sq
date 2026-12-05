@@ -36,6 +36,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Type check and lint
+        run: |
+          npx next typegen
+          npx tsc --noEmit --incremental false
+          npx eslint src electron
+
+      - name: Offline regression tests
+        run: npm run test:e2e -- e2e/safe-regressions.spec.ts e2e/notification-text.spec.ts e2e/mention-emoji.spec.ts e2e/tag-style.spec.ts --workers=1
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
       - name: Scan markdown files for new icons
         run: node build_scripts/scan-icons.js
 

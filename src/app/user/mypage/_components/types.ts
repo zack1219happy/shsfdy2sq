@@ -2,7 +2,16 @@
 
 export type Tab = 'home' | 'posts' | 'articles' | 'benben' | 'follows' | 'packs'
 export type FollowState = 'none' | 'following' | 'mutual'
-export type PrivacyLevel = 'public' | 'friends' | 'private'
+export const PRIVACY_LEVELS = ['public', 'friends', 'private'] as const
+export type PrivacyLevel = typeof PRIVACY_LEVELS[number]
+
+export function canViewPrivacy(visibility: PrivacyLevel, isSelf: boolean, isMutual: boolean): boolean {
+    return isSelf || visibility === 'public' || (visibility === 'friends' && isMutual)
+}
+
+export function nextPrivacyLevel(level: PrivacyLevel): PrivacyLevel {
+    return PRIVACY_LEVELS[(PRIVACY_LEVELS.indexOf(level) + 1) % PRIVACY_LEVELS.length]
+}
 
 export interface PrivacySettings {
     heatmap: PrivacyLevel
@@ -80,7 +89,7 @@ export interface ConversationSummary {
 }
 
 /** 判断字符串是否为 UUID（用户主页 URL 参数按此区分 ID / 用户名） */
-export const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+export { UUID_RE } from '@/lib/constants'
 
 /** 热力图等级 (0–5) */
 export function getHeatmapLevel(points: number): number {

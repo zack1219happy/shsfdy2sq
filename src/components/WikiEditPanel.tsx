@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -17,7 +18,7 @@ export default function WikiEditPanel({ slug }: Props) {
   const [pending, setPending] = useState(false)
   const [pendingCount, setPendingCount] = useState(0)
 
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
 
   useEffect(() => {
     // 始终尝试从 Supabase Auth 同步最新角色，覆盖可能过期的 localStorage session

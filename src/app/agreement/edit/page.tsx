@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -27,13 +28,13 @@ export default function AgreementEditPage() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
 
   useEffect(() => {
     tryRestoreSessionFromAuth().then(() => {
       const s = getSession()
       setSession(s)
-      if (!s || !['admin', 'super_admin'].includes(s.role)) {
+      if (!s || !isAdminRole(s.role)) {
         setError('无权限')
         setLoading(false)
       }

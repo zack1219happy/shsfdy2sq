@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import FaIcon from '@/components/FaIcon'
 import {
   EXPIRING_FILE_THRESHOLD,
+  MAX_FILE_SIZE,
+  FILE_EXPIRY_MINUTES,
   formatBytes,
   formatExpiry,
   getMyFileSlot,
@@ -56,8 +58,8 @@ export default function FileUploadDialog({ onFinish, onClose }: Props) {
   const handleFile = useCallback(async (file: File) => {
     setError(null)
     setUploaded(null)
-    if (file.size > 200 * 1024 * 1024) {
-      setError(`文件超过 200MB 限制（当前 ${formatBytes(file.size)}）`)
+    if (file.size > MAX_FILE_SIZE) {
+      setError(`文件超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB 限制（当前 ${formatBytes(file.size)}）`)
       return
     }
     setUploading(true)
@@ -146,7 +148,7 @@ export default function FileUploadDialog({ onFinish, onClose }: Props) {
               <FaIcon name="upload" className={styles.uploadIcon} />
               <span className={styles.uploadZoneText}>点击选择文件</span>
               <span className={styles.uploadZoneSubtext}>或拖拽文件到此处</span>
-              <span className={styles.uploadZoneSubtext}>最大 200MB；超过 20MB 的文件 30 分钟后过期</span>
+              <span className={styles.uploadZoneSubtext}>最大 {MAX_FILE_SIZE / (1024 * 1024)}MB；超过 {EXPIRING_FILE_THRESHOLD / (1024 * 1024)}MB 的文件 {FILE_EXPIRY_MINUTES} 分钟后过期</span>
             </>
           )}
         </div>

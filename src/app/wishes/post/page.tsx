@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -92,7 +93,7 @@ export default function WishPostPage() {
   }, [id])
 
   // 绑定 userId 而非用户名，也不依赖 role
-  const isAdmin = session && (session.role === 'admin' || session.role === 'super_admin')
+  const isAdmin = session && (isAdminRole(session.role))
 
   const startEditStatus = () => {
     if (!wish) return

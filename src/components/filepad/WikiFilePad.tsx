@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import type { Dispatch, SetStateAction } from 'react'
@@ -158,7 +159,7 @@ export default function WikiFilePad() {
   useEffect(() => {
     tryRestoreSessionFromAuth().then(() => {
       const s = getSession()
-      setIsAdmin(!!(s && ['admin', 'super_admin'].includes(s.role)))
+      setIsAdmin(!!(s && isAdminRole(s.role)))
     })
   }, [])
 

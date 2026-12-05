@@ -7,6 +7,7 @@
  * 所有结果（卦象 + 宜忌）完全由 date + studentId 决定，
  * 同一天同一个人永远得到完全相同的结果。
  */
+import { SHANGHAI_TIME_ZONE } from './constants'
 import { getHexagram, type Hexagram } from '@/data/hexagrams'
 import { domainLabels, pickAdvice, type FortuneDomain, type AdviceItem } from '@/data/fortune-advice'
 
@@ -33,8 +34,6 @@ function createSeededRandom(seed: number) {
     },
   }
 }
-
-const SHANGHAI_TIME_ZONE = 'Asia/Shanghai'
 
 const shanghaiDateFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: SHANGHAI_TIME_ZONE,

@@ -29,3 +29,8 @@ export function sandboxBlockPlugin(md: MarkdownIt): void {
             : self.renderToken(tokens, idx, options)
     }
 }
+
+/** 正文和编辑预览使用相同的占位格式，每次解析使用独立正则。 */
+export function createSandboxPlaceholderPattern(): RegExp {
+    return /<div class="js-sandbox"[^>]*data-payload="([^"]*)"[^>]*><\/div>/g
+}

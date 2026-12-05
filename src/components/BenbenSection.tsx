@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
+import { UUID_RE } from '@/lib/constants'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
 import { UserName } from '@/components/UserName'
@@ -41,7 +42,7 @@ export default function BenbenSection() {
       fetchBenbenFeed(),
       (() => {
         const id = new URLSearchParams(window.location.search).get('benben')
-        return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+        return id && UUID_RE.test(id)
           ? fetchBenbenById(id) : Promise.resolve(null)
       })(),
     ])

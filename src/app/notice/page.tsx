@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getSession } from '@/lib/auth'
 import { clearAllNotifications, deleteNotifications, fetchNotifications, markNotificationRead } from '@/lib/api/notifications'
@@ -32,14 +32,20 @@ function notificationPermission() {
 }
 
 export default function NoticePage() {
+  const typeFilter = useSearchParams().get('type')
+  // 分类切换时重置列表及游标，旧请求只能更新已卸载的实例。
+  return <NoticeList key={typeFilter ?? 'all'} typeFilter={typeFilter} />
+}
+
+function NoticeList({ typeFilter }: { typeFilter: string | null }) {
   const router = useRouter()
-  const searchParams = useSearchParams()
-  const typeFilter = searchParams.get('type')
   const [notifs, setNotifs] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
+  const [bulkBusy, setBulkBusy] = useState(false)
+  const operationPending = useRef(false)
   const permission = useSyncExternalStore(subscribePermissionChange, notificationPermission, () => 'unsupported')
   // 加载完成时生成一次缓存戳（用于跳转 URL 破缓存），避免在渲染期间调用 Date.now()
   const [cacheBust, setCacheBust] = useState(0)
@@ -91,7 +97,8 @@ export default function NoticePage() {
   }, [router, typeFilter])
 
   const loadMore = async () => {
-    if (loadingMore || !notifs.length) return
+    if (operationPending.current || !notifs.length || !hasMore) return
+    operationPending.current = true
     setLoadingMore(true)
     try {
       const next = await fetchNotifications(notifs[notifs.length - 1], typeFilter)
@@ -100,6 +107,7 @@ export default function NoticePage() {
     } catch (e) {
       showWarningToast(e instanceof Error ? e.message : '加载失败')
     } finally {
+      operationPending.current = false
       setLoadingMore(false)
     }
   }
@@ -129,25 +137,27 @@ export default function NoticePage() {
     window.location.assign(href)
   }, [handleRead])
 
-  const handleClearAll = useCallback(async () => {
-    await clearAllNotifications(typeFilter ?? undefined)
-    setNotifs((prev) =>
-      typeFilter
-        ? prev.map((n) => n.type === typeFilter ? { ...n, read: true } : n)
-        : prev.map((n) => ({ ...n, read: true })),
-    )
-    window.dispatchEvent(new CustomEvent('new-notification'))
-  }, [typeFilter])
-
-  const handleDelete = useCallback(async () => {
-    await deleteNotifications(typeFilter ?? undefined)
-    setNotifs((prev) =>
-      typeFilter
-        ? prev.filter((n) => n.type !== typeFilter)
-        : [],
-    )
-    window.dispatchEvent(new CustomEvent('new-notification'))
-  }, [typeFilter])
+  const handleBulk = useCallback(async (action: 'read' | 'delete') => {
+    if (operationPending.current || loading) return
+    operationPending.current = true
+    setBulkBusy(true)
+    try {
+      if (action === 'read') {
+        await clearAllNotifications(typeFilter ?? undefined)
+        setNotifs(prev => prev.map(n => ({ ...n, read: true })))
+      } else {
+        await deleteNotifications(typeFilter ?? undefined)
+        setNotifs([])
+        setHasMore(false)
+      }
+      window.dispatchEvent(new CustomEvent('new-notification'))
+    } catch (e) {
+      showWarningToast(e instanceof Error ? e.message : '操作失败，请重试')
+    } finally {
+      operationPending.current = false
+      setBulkBusy(false)
+    }
+  }, [typeFilter, loading])
 
   const enableBrowserNotifications = async () => {
     if (permission === 'denied') {
@@ -173,8 +183,8 @@ export default function NoticePage() {
           )}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className={styles.notifClear} onClick={handleClearAll}>全部已读</button>
-          <button className={styles.notifClear} onClick={handleDelete}>清空</button>
+          <button className={styles.notifClear} disabled={loading || loadingMore || bulkBusy} onClick={() => void handleBulk('read')}>全部已读</button>
+          <button className={styles.notifClear} disabled={loading || loadingMore || bulkBusy} onClick={() => void handleBulk('delete')}>清空</button>
         </div>
       </div>
 
@@ -298,7 +308,7 @@ export default function NoticePage() {
           })}
         </div>
       )}
-      {!loading && hasMore && <button className={styles.notifClear} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多'}</button>}
+      {!loading && hasMore && <button className={styles.notifClear} onClick={() => void loadMore()} disabled={loadingMore || bulkBusy}>{loadingMore ? '加载中…' : '加载更多'}</button>}
     </div>
   )
 }

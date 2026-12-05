@@ -17,9 +17,10 @@ import type {
     Tab, FollowState, PrivacyLevel, PrivacySettings,
     DailyPoints, UserStats, ForumPostItem, PlazaArticleItem, FollowUser, UserProfile,
 } from './_components/types'
-import { UUID_RE } from './_components/types'
+import { UUID_RE, canViewPrivacy, nextPrivacyLevel } from './_components/types'
 import { BASE_PATH } from '@/lib/constants'
 import { formatDateShort } from '@/lib/forum'
+import { showWarningToast } from '@/lib/toast'
 import styles from '@/styles/mypage.module.css'
 
 /* ==============================================================
@@ -192,17 +193,10 @@ function UserMypage() {
 
     const loadArticles = useCallback(async (username: string, offset = 0) => {
         const requestKey = loadedUserRef.current
-        try {
-            const { data, error } = await supabase.rpc('get_user_plaza_articles', { p_username: username, p_limit: 50, p_offset: offset })
-            if (loadedUserRef.current !== requestKey) return
-            if (error) {
-                console.error('loadArticles error:', error)
-                return
-            }
-            if (data) { setArticles(prev => offset ? [...prev, ...data as PlazaArticleItem[]] : data as PlazaArticleItem[]); setHasMoreArticles(data.length === 50) }
-        } catch (e) {
-            console.error('loadArticles exception:', e)
-        }
+        const { data, error } = await supabase.rpc('get_user_plaza_articles', { p_username: username, p_limit: 50, p_offset: offset })
+        if (loadedUserRef.current !== requestKey) return
+        if (error) throw error
+        if (data) { setArticles(prev => offset ? [...prev, ...data as PlazaArticleItem[]] : data as PlazaArticleItem[]); setHasMoreArticles(data.length === 50) }
     }, [])
 
     const loadBenben = useCallback(async (userId: string, offset = 0) => {
@@ -220,6 +214,8 @@ function UserMypage() {
             supabase.rpc('get_user_followers', { p_username: username }),
         ])
         if (loadedUserRef.current !== requestKey) return
+        if (fingRes.error) throw fingRes.error
+        if (fersRes.error) throw fersRes.error
         if (fingRes.data) setFollowing(fingRes.data as FollowUser[])
         if (fersRes.data) setFollowers(fersRes.data as FollowUser[])
     }, [])
@@ -231,7 +227,7 @@ function UserMypage() {
         const viewerIsSelf = session?.userId === profile.id
         const visibility = tab === 'posts' || tab === 'benben' ? privacy.posts : tab === 'articles' ? privacy.articles : privacy.follows
         if ((tab === 'posts' || tab === 'benben' || tab === 'articles' || tab === 'follows') &&
-            !(viewerIsSelf || visibility === 'public' || (visibility === 'friends' && followState === 'mutual'))) {
+            !canViewPrivacy(visibility, viewerIsSelf, followState === 'mutual')) {
             setPosts([])
             setArticles([])
             setFollowers([])
@@ -256,8 +252,7 @@ function UserMypage() {
     }, [profile, session, privacy, followState, posts.length, benben.length, articles.length, following.length, followers.length, loadPosts, loadBenben, loadArticles, loadFollows])
 
     const togglePrivacy = useCallback(async (section: keyof PrivacySettings) => {
-        const cycle: PrivacyLevel[] = ['public', 'friends', 'private']
-        const next = cycle[(cycle.indexOf(privacy[section]) + 1) % cycle.length] as PrivacyLevel
+        const next = nextPrivacyLevel(privacy[section])
         setPrivacy(prev => ({ ...prev, [section]: next }))
         await supabase.rpc('update_privacy', { p_section: section, p_level: next })
     }, [privacy])
@@ -342,7 +337,7 @@ function UserMypage() {
                             visibility={privacy.posts}
                             onToggleVisibility={isSelf ? () => togglePrivacy('posts') : undefined}
                         />
-                        {hasMorePosts && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadPosts(profile.username, posts.length).catch(() => setError('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
+                        {hasMorePosts && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadPosts(profile.username, posts.length).catch(() => showWarningToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
                         </>
                     )}
                     {activeTab === 'articles' && (
@@ -355,12 +350,12 @@ function UserMypage() {
                             visibility={privacy.articles}
                             onToggleVisibility={isSelf ? () => togglePrivacy('articles') : undefined}
                         />
-                        {hasMoreArticles && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadArticles(profile.username, articles.length).finally(() => setTabLoading(false)) }}>加载更多</button>}
+                        {hasMoreArticles && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadArticles(profile.username, articles.length).catch(() => showWarningToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
                         </>
                     )}
                     {activeTab === 'benben' && (
                         <div className={styles.tabContent}>
-                            {!(isSelf || privacy.posts === 'public' || (privacy.posts === 'friends' && followState === 'mutual')) ? (
+                            {!canViewPrivacy(privacy.posts, isSelf, followState === 'mutual') ? (
                                 <div className={styles.placeholderTab}><div className={styles.placeholderIcon}><FaIcon name="key" /></div><p className={styles.placeholderText}>对方未公开犇犇列表</p></div>
                             ) : tabLoading ? (
                                 <div className={styles.placeholderTab}><div className={styles.placeholderIcon}><FaIcon name="spinner" spin /></div><p className={styles.placeholderText}>加载中…</p></div>
@@ -372,7 +367,7 @@ function UserMypage() {
                                     <a href={`${BASE_PATH}/?benben=${item.id}#benben-${item.id}`} className={styles.listCardDate}>{formatDateShort(item.created_at)} · 查看犇犇</a>
                                 </div>
                             ))}
-                            {hasMoreBenben && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadBenben(profile.id, benben.length).catch(() => setError('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
+                            {hasMoreBenben && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadBenben(profile.id, benben.length).catch(() => showWarningToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
                         </div>
                     )}
                     {activeTab === 'packs' && (

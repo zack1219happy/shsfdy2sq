@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useCallback, useMemo } from 'react'
+import { showWarningToast } from '@/lib/toast'
 
 /* ==============================================================
    useAutoSave - 通用草稿实时保存 Hook
@@ -20,6 +21,8 @@ export interface UseAutoSaveOptions<T> {
   data: T
   /** 是否启用自动保存（表单有内容时才启用） */
   enabled: boolean
+  /** 编辑表单关闭时保留旧草稿；仅在实际编辑中清空内容时清除。 */
+  active?: boolean
 }
 
 /**
@@ -42,72 +45,66 @@ export function useAutoSave<T>({
   key,
   data,
   enabled,
+  active = true,
 }: UseAutoSaveOptions<T>) {
   const storageKey = DRAFT_PREFIX + key
-  const enabledRef = useRef(enabled)
-
-  // 保持 ref 指向最新 enabled（事件处理器/卸载回调读取时拿到当前值）
-  useEffect(() => {
-    enabledRef.current = enabled
-  })
-
   const serialized = useMemo(() => {
     if (!enabled) return null
     try { return JSON.stringify(data) } catch { return null }
   }, [data, enabled])
+  const latest = useRef({ storageKey, serialized, enabled, active })
+  const previous = useRef({ storageKey, enabled: false })
+  const cleared = useRef<{ storageKey: string; serialized: string | null } | null>(null)
+  const warned = useRef(false)
+
+  const reportFailure = useCallback(() => {
+    if (warned.current) return
+    warned.current = true
+    showWarningToast('草稿自动保存失败，请保留当前页面或复制正文')
+  }, [])
 
   const save = useCallback(() => {
-    if (!enabledRef.current) return
+    const current = latest.current
+    if (!current.active || !current.enabled) return
+    if (cleared.current?.storageKey === current.storageKey && cleared.current.serialized === current.serialized) return
+    if (current.serialized === null) { reportFailure(); return }
     try {
-      const payload = {
-        data,
+      localStorage.setItem(current.storageKey, JSON.stringify({
+        data: JSON.parse(current.serialized),
         savedAt: new Date().toISOString(),
-      }
-      localStorage.setItem(storageKey, JSON.stringify(payload))
-    } catch {
-      // localStorage 不可用，静默失败
+      }))
+      warned.current = false
+    } catch { reportFailure() }
+  }, [reportFailure])
+
+  useEffect(() => {
+    latest.current = { storageKey, serialized, enabled, active }
+    const old = previous.current
+    previous.current = { storageKey, enabled }
+    if (cleared.current && (cleared.current.storageKey !== storageKey || cleared.current.serialized !== serialized)) {
+      cleared.current = null
     }
-    // serialized 变化时 data 一定变了，ignore exhaustive-deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageKey, serialized])
+    if (active && !enabled && old.storageKey === storageKey && old.enabled) {
+      // 首次挂载时的空表单不删除旧草稿；只处理用户真正清空内容的变化。
+      try { localStorage.removeItem(storageKey) } catch { reportFailure() }
+      return
+    }
+    save()
+  }, [storageKey, serialized, enabled, active, save, reportFailure])
 
-  // 实时保存：serialized 变化即写入
   useEffect(() => {
-    if (!enabled || serialized === null) return
-    try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({ data, savedAt: new Date().toISOString() }),
-      )
-    } catch {}
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serialized])
-
-  // beforeunload：页面关闭/刷新时保存
-  useEffect(() => {
-    const handler = () => save()
-    window.addEventListener('beforeunload', handler)
-    return () => window.removeEventListener('beforeunload', handler)
-  }, [save])
-
-  // 组件卸载时（Next.js 客户端路由跳转）保存
-  // 但先检查 localStorage 中是否仍有草稿：
-  // 若已调用过 clearDraft()（如发布成功后），则不再重新写入，避免旧内容残留
-  useEffect(() => {
+    window.addEventListener('beforeunload', save)
     return () => {
-      if (enabledRef.current) {
-        try {
-          if (localStorage.getItem(storageKey)) save()
-        } catch {}
-      }
+      window.removeEventListener('beforeunload', save)
+      save()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [save])
 
-  /** 清除草稿 */
   const clearDraft = useCallback(() => {
-    try { localStorage.removeItem(storageKey) } catch {}
-  }, [storageKey])
+    cleared.current = { storageKey, serialized: latest.current.serialized }
+    previous.current = { storageKey, enabled: false }
+    try { localStorage.removeItem(storageKey) } catch { reportFailure() }
+  }, [storageKey, reportFailure])
 
   return { clearDraft, save }
 }

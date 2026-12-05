@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -14,7 +15,7 @@ export default function AgreementEditPanel({ slug }: Props) {
   const router = useRouter()
   const [session, setSession] = useState<UserSession | null>(null)
 
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
 
   useEffect(() => {
     tryRestoreSessionFromAuth().then(() => setSession(getSession()))

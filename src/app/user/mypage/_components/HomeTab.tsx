@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react'
 import dynamic from 'next/dynamic'
+import { canViewPrivacy } from './types'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
 import CommentSection from '@/components/CommentSection'
@@ -74,7 +75,7 @@ function HeatmapWidget({
     visibility: PrivacyLevel
     onToggleVisibility?: () => void
 }) {
-    if (!isSelf && visibility !== 'public' && !(visibility === 'friends' && isMutual)) return null
+    if (!canViewPrivacy(visibility, isSelf, isMutual)) return null
 
     const totalWeekly = dailyPoints.reduce((sum, d) => sum + d.points, 0)
 

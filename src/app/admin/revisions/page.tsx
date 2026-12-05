@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -39,7 +40,7 @@ export default function AdminRevisionsPage() {
     const prSelectedId = searchParams.get('rid') || ''
 
     const [session] = useState(getSession())
-    const isAdmin = !!session && ['admin', 'super_admin'].includes(session.role)
+    const isAdmin = !!session && isAdminRole(session.role)
     const [assetsMap, setAssetsMap] = useState<Record<string, string>>({})
 
     // ── 编辑修订审核流 ──

@@ -8,6 +8,7 @@
    ============================================ */
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { getSession } from '@/lib/auth'
 import { showWarningToast } from '@/lib/toast'
@@ -29,7 +30,7 @@ const HOLDER_SELECTOR = '[data-emoji-name],[data-emoji-banned],[data-pack-source
 
 function isAdminUser(): boolean {
   const role = getSession()?.role
-  return role === 'admin' || role === 'super_admin'
+  return isAdminRole(role)
 }
 
 function readTarget(holder: Element): { target: EmojiTarget; packCard: boolean } | null {

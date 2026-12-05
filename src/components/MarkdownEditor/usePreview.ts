@@ -11,6 +11,7 @@ import { useWikiLinkSource } from '@/lib/wiki-link-source'
 import { usePersonRegistry } from '@/lib/person-registry-source'
 import { BASE_PATH } from '@/lib/constants'
 import { getPreviewLineAtTop } from './scrollSync'
+import { createSandboxPlaceholderPattern } from '@/lib/md-plugins/sandbox-block'
 import { hydrateFileLinks } from '@/lib/file-links'
 
 interface UsePreviewOptions {
@@ -65,7 +66,7 @@ export function usePreview({
     // 渲染 [[Wiki 链接]]
     const withLinks = enhancePersonLinks(replaceWikiLinks(raw, effectiveMap, basePath), effectiveMap, basePath)
     // 处理 ```sandbox 块
-    const SANDBOX_RE = /<div class="js-sandbox"[^>]*data-payload="([^"]*)"[^>]*><\/div>/g
+    const SANDBOX_RE = createSandboxPlaceholderPattern()
     const withSandbox = withLinks.replace(SANDBOX_RE, (_match: string, payload: string) => {
       const decoded = decodeURIComponent(payload)
       if (noSanitize) {

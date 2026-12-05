@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { tagStyle } from '@/lib/tag-style'
 
 import { useCallback, useEffect, useState } from 'react'
@@ -25,7 +26,7 @@ export default function ShopPage() {
   const [buyingId, setBuyingId] = useState<string | null>(null)
 
   // ── 标签投稿：待审核投稿只在管理员商城内以「正常商品卡片」展示，普通用户不可见 ──
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
   const [pendingSubs, setPendingSubs] = useState<TagSubmission[]>([])
   const [handlingSubId, setHandlingSubId] = useState<string | null>(null)
 

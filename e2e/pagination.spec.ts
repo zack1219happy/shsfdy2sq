@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
     }))
   })
   await page.route('**/auth/v1/user', (route) => route.fulfill({ json: { id: '00000000-0000-0000-0000-000000000001', aud: 'authenticated', role: 'authenticated' } }))
-  await page.route('**/rest/v1/rpc/get_current_user', (route) => route.fulfill({ json: [{ id: '00000000-0000-0000-0000-000000000001', username: 'test', student_id: 'test', name: 'test', role: 'user' }] }))
+  await page.route('**/rest/v1/rpc/get_current_session_state', (route) => route.fulfill({ json: [{ id: '00000000-0000-0000-0000-000000000001', username: 'test', student_id: 'test', name: 'test', role: 'user', banned_until: null }] }))
 })
 
 test('文章广场加载下一页，并在更换搜索条件时重置', async ({ page }) => {

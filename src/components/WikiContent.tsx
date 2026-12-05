@@ -18,6 +18,7 @@ import { useMentionHydration } from '@/components/MentionHydrator'
 import { useEmojiLibrary, useContentContextVersion } from '@/lib/emoji/use-emoji-context'
 import { useEmojiContextMenu } from '@/lib/emoji/use-emoji-context-menu'
 import SandboxBox from './SandboxBox'
+import { createSandboxPlaceholderPattern } from '@/lib/md-plugins/sandbox-block'
 import { hydrateFileLinks } from '@/lib/file-links'
 
 interface Props {
@@ -213,7 +214,7 @@ function replaceAssetSrcs(html: string, assetMap: Map<string, string> | null): s
  */
 function splitHtml(html: string): Segment[] {
     const parts: Segment[] = []
-    const SANDBOX_RE = /<div class="js-sandbox"[^>]*data-payload="([^"]*)"[^>]*><\/div>/g
+    const SANDBOX_RE = createSandboxPlaceholderPattern()
     let lastIndex = 0
     let match: RegExpExecArray | null
 

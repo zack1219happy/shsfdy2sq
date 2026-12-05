@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { SUPABASE_URL } from '@/lib/constants'
 import { getSiteTitle, getNavTreeFromDB } from '@/lib/navigation'
 import Sidebar from '@/components/Sidebar'
 import FilePad from '@/components/FilePad'
@@ -32,8 +33,8 @@ export default async function RootLayout({
     <html lang="zh-CN" data-scroll-behavior="smooth">
       <head>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <link rel="preconnect" href="https://iiiyoafpzfqxpaqheojg.supabase.co" />
-        <link rel="dns-prefetch" href="https://iiiyoafpzfqxpaqheojg.supabase.co" />
+        {SUPABASE_URL && <link rel="preconnect" href={SUPABASE_URL} />}
+        {SUPABASE_URL && <link rel="dns-prefetch" href={SUPABASE_URL} />}
       </head>
       <body>
         <ToastProvider>

@@ -37,10 +37,11 @@ export async function fetchNotifications(before?: Notification, type?: string | 
 }
 
 export async function getUnreadCount(): Promise<number> {
-  const { data: { session } } = await supabase.auth.getSession()
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+  if (sessionError) throw sessionError
   if (!session) return 0
   const { data, error } = await supabase.rpc('get_unread_count')
-  if (error) return 0
+  if (error) throw new Error('获取未读通知失败: ' + error.message)
   return (data as number) ?? 0
 }
 
@@ -56,17 +57,15 @@ export async function markNotificationsReadForPage(page: string): Promise<void> 
 }
 
 export async function clearAllNotifications(type?: string): Promise<void> {
-  if (type) {
-    await supabase.rpc('clear_notifications_by_type', { p_type: type })
-  } else {
-    await supabase.rpc('clear_all_notifications')
-  }
+  const { error } = type
+    ? await supabase.rpc('clear_notifications_by_type', { p_type: type })
+    : await supabase.rpc('clear_all_notifications')
+  if (error) throw new Error('标记通知已读失败: ' + error.message)
 }
 
 export async function deleteNotifications(type?: string): Promise<void> {
-  if (type) {
-    await supabase.rpc('delete_notifications', { p_type: type })
-  } else {
-    await supabase.rpc('delete_notifications')
-  }
+  const { error } = type
+    ? await supabase.rpc('delete_notifications', { p_type: type })
+    : await supabase.rpc('delete_notifications')
+  if (error) throw new Error('清空通知失败: ' + error.message)
 }

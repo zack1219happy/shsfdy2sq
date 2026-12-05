@@ -1,0 +1,247 @@
+import './_env'
+import { test, expect } from '@playwright/test'
+import { supabase, AUTH_STORAGE_PREFIX } from '../src/lib/supabase'
+import { SUPABASE_URL } from '../src/lib/constants'
+import { clearAllNotifications, deleteNotifications, getUnreadCount } from '../src/lib/api/notifications'
+import { getUnreadDmCount } from '../src/lib/api/dm'
+import { getFileLinkStatuses } from '../src/lib/api/files'
+import { loadPersonRegistry } from '../src/lib/person-registry-source'
+
+test('认证存储键遵循 Supabase 原有格式', () => {
+  expect(AUTH_STORAGE_PREFIX).toBe('sb-' + new URL(SUPABASE_URL).hostname.split('.')[0])
+})
+
+test('通知与未读接口失败时拒绝，而不是报告成功或零条', async () => {
+  const originalRpc = supabase.rpc
+  const originalSession = supabase.auth.getSession
+  try {
+    supabase.rpc = (async () => ({ data: null, error: { message: 'test failure' } })) as unknown as typeof supabase.rpc
+    supabase.auth.getSession = (async () => ({ data: { session: {} }, error: null })) as unknown as typeof supabase.auth.getSession
+    await expect(clearAllNotifications()).rejects.toThrow('test failure')
+    await expect(clearAllNotifications('forum_reply')).rejects.toThrow('test failure')
+    await expect(deleteNotifications()).rejects.toThrow('test failure')
+    await expect(deleteNotifications('forum_reply')).rejects.toThrow('test failure')
+    await expect(getUnreadCount()).rejects.toThrow('test failure')
+    await expect(getUnreadDmCount()).rejects.toThrow('test failure')
+  } finally {
+    supabase.rpc = originalRpc
+    supabase.auth.getSession = originalSession
+  }
+})
+
+test('附件状态查询分批处理所有去重后的标识', async () => {
+  const original = supabase.rpc
+  const tokens = Array.from({ length: 205 }, (_, i) => 'token-' + i)
+  const batchSizes: number[] = []
+  try {
+    supabase.rpc = (async (name: string, args: { p_share_tokens: string[] }) => {
+      expect(name).toBe('get_file_link_statuses')
+      batchSizes.push(args.p_share_tokens.length)
+      return { data: args.p_share_tokens.map(share_token => ({ share_token, status: 'active', expires_at: null })), error: null }
+    }) as unknown as typeof supabase.rpc
+    const result = await getFileLinkStatuses([...tokens, tokens[0]])
+    expect(batchSizes).toEqual([100, 100, 5])
+    expect(result.size).toBe(205)
+    expect(result.get(tokens[204])?.status).toBe('active')
+  } finally {
+    supabase.rpc = original
+  }
+})
+
+test('注册表从数据库条目恢复历史路径，并复用缓存', async () => {
+  const original = supabase.rpc
+  let calls = 0
+  try {
+    supabase.rpc = (async () => {
+      calls++
+      return { data: { version: 1, students: [{ oldSlug: 'people/old', newSlug: 'people/new' }], teachers: [] }, error: null }
+    }) as unknown as typeof supabase.rpc
+    const [a, b] = await Promise.all([loadPersonRegistry(), loadPersonRegistry()])
+    expect(a.oldToNewSlug).toEqual({ 'people/old': 'people/new' })
+    expect(b).toEqual(a)
+    expect(calls).toBe(1)
+  } finally {
+    supabase.rpc = original
+  }
+})
+
+test('费用说明仍然采用原有额度和模型倍率', async () => {
+  const { MODEL_OPTIONS, estimateTier, serviceFeeToPoints } = await import('../src/app/wishes/new/_parts/constants')
+  expect(MODEL_OPTIONS[0].costNote).toBe('周额度 ¥40，1% = ¥0.4；简单 0.1%～2%，中等 10%～20%')
+  expect(MODEL_OPTIONS[1].costNote).toBe('约为 Luna ×6；简单 0.6%～12%，中等 60%～120%')
+  expect(estimateTier([0, 0], 'luna').serviceFee).toBe(0.5)
+  expect(estimateTier([1, 1], 'terra').serviceFee).toBe(3)
+  expect(serviceFeeToPoints(3)).toBe(600)
+})
+
+test('会话检查合并请求、五分钟内复用、临时故障不退登、封禁后清除会话', async () => {
+  const { tryRestoreSessionFromAuth, getSession, clearStoredSession, SESSION_KEY, SESSION_CHECK_INTERVAL_MS } = await import('../src/lib/auth')
+  const { AuthSessionMissingError } = await import('@supabase/supabase-js')
+  const originalRpc = supabase.rpc
+  const originalGetUser = supabase.auth.getUser
+  const originalSignOut = supabase.auth.signOut
+  const originalNow = Date.now
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const storageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const storage = new Map<string, string>()
+  const events = new EventTarget()
+  const bans: string[] = []
+  const id = '00000000-0000-0000-0000-000000000001'
+  const user = { id }
+  const row = { id, username: 'test', name: 'test', student_id: 'test', role: 'user' }
+  const until = '2099-01-01T00:00:00Z'
+  let authCalls = 0
+  let rpcCalls = 0
+  let signOutCalls = 0
+  let mode: 'normal' | 'offline' | 'rpc-error' | 'banned' | 'invalid' | 'missing' = 'normal'
+  const seed = () => storage.set(SESSION_KEY, JSON.stringify({
+    userId: id, username: 'test', name: 'test', studentId: 'test', role: 'user', loginTime: new Date().toISOString(),
+  }))
+  events.addEventListener('user-session-changed', event => {
+    const bannedUntil = (event as CustomEvent<{ bannedUntil?: string }>).detail?.bannedUntil
+    if (bannedUntil) bans.push(bannedUntil)
+  })
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: events })
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+    removeItem: (key: string) => storage.delete(key),
+  } })
+  try {
+    clearStoredSession()
+    seed()
+    supabase.auth.getUser = (async () => {
+      authCalls++
+      if (mode === 'offline') return { data: { user: null }, error: { message: 'network failure' } }
+      if (mode === 'invalid') return { data: { user: null }, error: new AuthSessionMissingError() }
+      return { data: { user }, error: null }
+    }) as unknown as typeof supabase.auth.getUser
+    supabase.rpc = (async (name: string) => {
+      rpcCalls++
+      expect(name).toBe('get_current_session_state')
+      if (mode === 'rpc-error') return { data: null, error: { message: 'temporary database failure' } }
+      return { data: mode === 'missing' ? [] : [{ ...row, banned_until: mode === 'banned' ? until : null }], error: null }
+    }) as unknown as typeof supabase.rpc
+    supabase.auth.signOut = (async () => { signOutCalls++; return { error: null } }) as typeof supabase.auth.signOut
+
+    await Promise.all([tryRestoreSessionFromAuth(), tryRestoreSessionFromAuth(), tryRestoreSessionFromAuth()])
+    expect([authCalls, rpcCalls]).toEqual([1, 1])
+    await tryRestoreSessionFromAuth()
+    expect(authCalls).toBe(1)
+
+    Date.now = () => originalNow() + SESSION_CHECK_INTERVAL_MS + 1000
+    mode = 'offline'
+    await tryRestoreSessionFromAuth()
+    expect(authCalls).toBe(2)
+    expect(getSession()?.userId).toBe(id)
+    mode = 'rpc-error'
+    await tryRestoreSessionFromAuth(true)
+    expect(getSession()?.userId).toBe(id)
+    expect(signOutCalls).toBe(0)
+
+    mode = 'banned'
+    await tryRestoreSessionFromAuth()
+    expect(getSession()).toBeNull()
+    expect(bans).toEqual([until])
+    expect(signOutCalls).toBe(1)
+
+    seed()
+    mode = 'invalid'
+    await tryRestoreSessionFromAuth(true)
+    expect(getSession()).toBeNull()
+    seed()
+    mode = 'missing'
+    await tryRestoreSessionFromAuth(true)
+    expect(getSession()).toBeNull()
+    expect(signOutCalls).toBe(3)
+
+    // 登出后旧请求即使成功，也不能恢复已清除的会话。
+    seed()
+    mode = 'normal'
+    let finish: (() => void) | undefined
+    supabase.rpc = (() => new Promise(resolve => {
+      finish = () => resolve({ data: [{ ...row, banned_until: null }], error: null })
+    })) as unknown as typeof supabase.rpc
+    const pending = tryRestoreSessionFromAuth(true)
+    await Promise.resolve()
+    expect(finish).toBeDefined()
+    clearStoredSession()
+    finish!()
+    await pending
+    expect(getSession()).toBeNull()
+  } finally {
+    Date.now = originalNow
+    clearStoredSession()
+    supabase.rpc = originalRpc
+    supabase.auth.getUser = originalGetUser
+    supabase.auth.signOut = originalSignOut
+    if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor)
+    else Reflect.deleteProperty(globalThis, 'window')
+    if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})
+
+test('公共角色判断保留原有权限边界', async () => {
+  const { isAdminRole } = await import('../src/lib/permissions')
+  for (const role of ['admin', 'super_admin', 'user', 'agent', '', null, undefined]) {
+    expect(isAdminRole(role)).toBe(role === 'admin' || role === 'super_admin')
+  }
+})
+
+test('个人主页可见性和切换顺序保持原样', async () => {
+  const { PRIVACY_LEVELS, canViewPrivacy, nextPrivacyLevel } = await import('../src/app/user/mypage/_components/types')
+  for (const visibility of PRIVACY_LEVELS) {
+    for (const isSelf of [true, false]) {
+      for (const isMutual of [true, false]) {
+        expect(canViewPrivacy(visibility, isSelf, isMutual)).toBe(isSelf || visibility === 'public' || (visibility === 'friends' && isMutual))
+      }
+    }
+  }
+  expect(PRIVACY_LEVELS.map(nextPrivacyLevel)).toEqual(['friends', 'private', 'public'])
+})
+
+test('沙箱占位解析独立运行且保持原始内容', async () => {
+  const { createSandboxPlaceholderPattern } = await import('../src/lib/md-plugins/sandbox-block')
+  const payload = '<p>预览 & 正文</p>'
+  const placeholder = '<div class="js-sandbox" data-payload="' + encodeURIComponent(payload) + '"></div>'
+  const input = 'before' + placeholder + 'between' + placeholder + 'after'
+  const first = createSandboxPlaceholderPattern()
+  expect(decodeURIComponent(first.exec(input)![1])).toBe(payload)
+  const fresh = createSandboxPlaceholderPattern()
+  expect(fresh.exec(input)?.index).toBe(6)
+  expect(Array.from(input.matchAll(createSandboxPlaceholderPattern()))).toHaveLength(2)
+})
+
+test('上传 ID、附件大小和过期规则保持兼容', async () => {
+  const { UUID_RE } = await import('../src/lib/constants')
+  const { createUploadId } = await import('../src/lib/upload-id')
+  const { MAX_FILE_SIZE, EXPIRING_FILE_THRESHOLD, FILE_EXPIRY_MINUTES } = await import('../src/lib/api/files')
+  const ids = Array.from({ length: 50 }, createUploadId)
+  expect(new Set(ids).size).toBe(50)
+  expect(ids.every(id => UUID_RE.test(id))).toBe(true)
+  expect(UUID_RE.test('ABCDEF01-0000-0000-0000-ABCDEF012345')).toBe(true)
+  expect(UUID_RE.test('not-uuid')).toBe(false)
+  expect([MAX_FILE_SIZE, EXPIRING_FILE_THRESHOLD, FILE_EXPIRY_MINUTES]).toEqual([200 * 1024 * 1024, 20 * 1024 * 1024, 30])
+})
+
+test('通知新旧路由统一解析，保留编码与特殊路径行为', async () => {
+  const { getNotificationTarget } = await import('../src/lib/notification-text')
+  const cases = [
+    ['forum/post?id=abc', 'forum', 'abc', 'forum/abc'],
+    ['forum/abc', 'forum', 'abc', 'forum/abc'],
+    ['plaza/post?slug=a%20b', 'plaza', 'a b', 'plaza/a b'],
+    ['plaza/a%20b', 'plaza', 'a b', 'plaza/a b'],
+    ['wishes/123', 'wish', '123', 'wishes/123'],
+    ['user/abc', 'user', 'abc', 'user/abc'],
+    ['wiki/people/abc', 'wiki', 'people/abc', 'wiki/people/abc'],
+    ['agreement/abc', 'agreement', 'abc', 'agreement/abc'],
+    ['dm/abc', 'dm', 'abc', 'dm?conv=abc'],
+    ['emoji', 'emoji', '', 'user/emoji'],
+    ['forum/%ZZ', 'forum', '%ZZ', 'forum/%ZZ'],
+  ]
+  for (const [page, kind, key, canonicalPage] of cases) {
+    expect(getNotificationTarget(page)).toEqual({ kind, key, canonicalPage })
+  }
+  for (const page of ['', 'forum/', 'plaza/post?slug=', 'unknown/abc']) expect(getNotificationTarget(page)).toBeNull()
+})

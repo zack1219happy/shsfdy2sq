@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -238,10 +239,11 @@ export default function PlazaArticlePage() {
         key: `plaza_edit_${slug}`,
         data: { title: editTitle, content: editContent, isPublic: editIsPublic, hasJs: editHasJs },
         enabled: editing && editHasContent,
+        active: editing,
     })
 
     const isAuthor = session && article && session.userId === article.author_id
-    const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+    const isAdmin = session && isAdminRole(session.role)
 
     const startEdit = () => {
         if (!article) return

@@ -2,9 +2,12 @@
 
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
+import { SHANGHAI_TIME_ZONE, SUPABASE_URL } from '@/lib/constants'
 
 export const MAX_FILE_SIZE = 200 * 1024 * 1024
 export const EXPIRING_FILE_THRESHOLD = 20 * 1024 * 1024
+// 与现有服务端文件槽规则一致；此处仅供界面说明。
+export const FILE_EXPIRY_MINUTES = 30
 
 export interface FileSlot {
   id: string
@@ -31,7 +34,7 @@ interface FinalizeResponse {
 }
 
 const gatewayUrl = (path: string) => {
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const base = SUPABASE_URL
   if (!base) throw new Error('缺少 Supabase URL')
   return `${base.replace(/\/$/, '')}/functions/v1/file-gateway${path}`
 }
@@ -50,7 +53,7 @@ export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
   if (!getSession()) throw new Error('请先登录')
   if (file.size < 1) throw new Error('文件不能为空')
   if (file.size > MAX_FILE_SIZE) {
-    throw new Error(`文件超过 200MB 限制（当前 ${formatBytes(file.size)}）`)
+    throw new Error(`文件超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB 限制（当前 ${formatBytes(file.size)}）`)
   }
 
   const { data: prepared, error: prepareError } = await supabase.functions.invoke<PrepareResponse>(
@@ -91,18 +94,22 @@ export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
 }
 
 export async function getFileLinkStatuses(tokens: string[]): Promise<Map<string, { status: string; expires_at: string | null }>> {
-  const unique = [...new Set(tokens)].slice(0, 100)
-  if (unique.length === 0) return new Map()
-  const { data, error } = await supabase.rpc('get_file_link_statuses', {
-    p_share_tokens: unique,
-  })
-  if (error) return new Map()
-  return new Map(
-    ((data ?? []) as Array<{ share_token: string; status: string; expires_at: string | null }>).map((row) => [
-      row.share_token,
-      { status: row.status, expires_at: row.expires_at },
-    ]),
-  )
+  const unique = [...new Set(tokens)]
+  const statuses = new Map<string, { status: string; expires_at: string | null }>()
+  // 单次 RPC 最多查询 100 个；分批查询而不是截断长正文中的附件。
+  const batchSize = 100
+  for (let i = 0; i < unique.length; i += batchSize) {
+    try {
+      const { data, error } = await supabase.rpc('get_file_link_statuses', {
+        p_share_tokens: unique.slice(i, i + batchSize),
+      })
+      if (error) continue
+      for (const row of (data ?? []) as Array<{ share_token: string; status: string; expires_at: string | null }>) {
+        statuses.set(row.share_token, { status: row.status, expires_at: row.expires_at })
+      }
+    } catch { /* 保留其他批次的结果；未知附件仍然可点击 */ }
+  }
+  return statuses
 }
 
 export function formatBytes(size: number): string {
@@ -115,7 +122,7 @@ export function formatBytes(size: number): string {
 export function formatExpiry(expiresAt: string | null): string {
   if (!expiresAt) return '长期保存'
   return `将于 ${new Date(expiresAt).toLocaleString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
+    timeZone: SHANGHAI_TIME_ZONE,
     hour12: false,
     month: 'numeric',
     day: 'numeric',

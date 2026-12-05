@@ -1,5 +1,6 @@
 'use client'
 
+import { canViewPrivacy } from './types'
 import FaIcon from '@/components/FaIcon'
 import type { PrivacyLevel, UserStats } from './types'
 import styles from '@/styles/mypage.module.css'
@@ -14,7 +15,7 @@ export function StatsStrip({
     visibility: PrivacyLevel
     onToggleVisibility?: () => void
 }) {
-    if (!isSelf && visibility !== 'public' && !(visibility === 'friends' && isMutual)) return null
+    if (!canViewPrivacy(visibility, isSelf, isMutual)) return null
 
     const items: { label: string; value: number }[] = [
         { label: '累计积分', value: stats.currentPoints },

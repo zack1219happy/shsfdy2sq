@@ -1,5 +1,6 @@
 'use client'
 
+import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -220,7 +221,7 @@ export default function PlazaListPage() {
 function ArticleCard({ article, onClick }: { article: PlazaArticleListResult; onClick: () => void }) {
   const score = (article.like_count ?? 0) - (article.downvote_count ?? 0)
   const session = getSession()
-  const isAdmin = session && ['admin', 'super_admin'].includes(session.role)
+  const isAdmin = session && isAdminRole(session.role)
   return (
     <div
       className={styles.postCard}

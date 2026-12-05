@@ -17,6 +17,8 @@ import type { PersonRegistry } from './people'
 import { supabase } from './supabase'
 
 let cached: PersonRegistry | null = null
+let cachedAt = 0
+const CACHE_TTL_MS = 30_000
 let inflight: Promise<void> | null = null
 const listeners = new Set<() => void>()
 
@@ -50,7 +52,7 @@ export function getPersonRegistry(): PersonRegistry {
 
 function fetchIntoCache(): Promise<void> {
   return (async () => {
-    if (cached) return
+    if (cached && Date.now() - cachedAt < CACHE_TTL_MS) return
     try {
       const { data, error } = await supabase.rpc('get_person_registry')
       if (error || !isValidRegistry(data)) return
@@ -59,9 +61,14 @@ function fetchIntoCache(): Promise<void> {
         students: data.students,
         teachers: data.teachers,
         oldToNewSlug:
-          data.oldToNewSlug && typeof data.oldToNewSlug === 'object' ? data.oldToNewSlug : {},
+          data.oldToNewSlug && typeof data.oldToNewSlug === 'object'
+            ? data.oldToNewSlug
+            : Object.fromEntries((data.students as PersonRegistry['students'])
+                .filter(s => s.oldSlug && s.newSlug)
+                .map(s => [s.oldSlug!, s.newSlug])),
       }
       cached = next
+      cachedAt = Date.now()
       for (const listener of [...listeners]) listener()
     } catch {
       // 网络失败：继续用构建期快照，下次挂载再试
@@ -71,7 +78,7 @@ function fetchIntoCache(): Promise<void> {
 
 /** 拉取最新注册表（并发调用共享同一个请求），返回拉取后的生效注册表 */
 export function loadPersonRegistry(): Promise<PersonRegistry> {
-  if (!cached && !inflight) {
+  if ((!cached || Date.now() - cachedAt >= CACHE_TTL_MS) && !inflight) {
     inflight = fetchIntoCache().finally(() => {
       inflight = null
     })
@@ -84,7 +91,10 @@ export function usePersonRegistry(): PersonRegistry {
   const fresh = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
 
   useEffect(() => {
-    void loadPersonRegistry()
+    const refresh = () => { void loadPersonRegistry() }
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
   }, [])
 
   return fresh ?? bakedRegistry

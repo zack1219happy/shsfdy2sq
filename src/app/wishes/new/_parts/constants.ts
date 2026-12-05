@@ -10,37 +10,6 @@ export interface ModelOption {
     quotaMultiplier: number | null
 }
 
-// ── 模型选项 ──
-export const MODEL_OPTIONS: ModelOption[] = [
-    {
-        value: 'luna',
-        label: 'GPT 5.6 Luna (Max)',
-        emoji: '🌙',
-        desc: '综合能力与速度均衡',
-        costNote: '周额度 ¥40，1% = ¥0.4；简单 0.1%～2%，中等 10%～20%',
-        billing: 'weekly-quota',
-        quotaMultiplier: 1,
-    },
-    {
-        value: 'terra',
-        label: 'GPT 5.6 Terra (xHigh)',
-        emoji: '🌍',
-        desc: '推理能力更强，额度消耗更高',
-        costNote: '约为 Luna ×6；简单 0.6%～12%，中等 60%～120%',
-        billing: 'weekly-quota',
-        quotaMultiplier: 6,
-    },
-    {
-        value: 'qwen-flash-next',
-        label: 'Qwen3.8 Flash Next (xHigh)',
-        emoji: '⚡',
-        desc: 'API 免费，适合不赶时间的需求',
-        costNote: 'API 免费；速度慢约 3 倍',
-        billing: 'free',
-        quotaMultiplier: null,
-    },
-]
-
 // ── 积分兑换 ──
 export const POINTS_PER_RMB = 200
 
@@ -57,6 +26,44 @@ const LUNA_USAGE_RANGES: Record<'small' | 'medium', readonly [number, number]> =
 function formatAmount(value: number): string {
     return value.toFixed(2).replace(/\.?(0)+$/, '')
 }
+
+const TERRA_QUOTA_MULTIPLIER = 6
+
+function usageNote(multiplier: number): string {
+    const range = (tier: 'small' | 'medium') => LUNA_USAGE_RANGES[tier].map(value => formatAmount(value * multiplier)).join('%～') + '%'
+    return `简单 ${range('small')}，中等 ${range('medium')}`
+}
+
+// ── 模型选项 ──
+export const MODEL_OPTIONS: ModelOption[] = [
+    {
+        value: 'luna',
+        label: 'GPT 5.6 Luna (Max)',
+        emoji: '🌙',
+        desc: '综合能力与速度均衡',
+        costNote: `周额度 ¥${WEEKLY_QUOTA_RMB}，1% = ¥${formatAmount(RMB_PER_QUOTA_PERCENT)}；${usageNote(1)}`,
+        billing: 'weekly-quota',
+        quotaMultiplier: 1,
+    },
+    {
+        value: 'terra',
+        label: 'GPT 5.6 Terra (xHigh)',
+        emoji: '🌍',
+        desc: '推理能力更强，额度消耗更高',
+        costNote: `约为 Luna ×${TERRA_QUOTA_MULTIPLIER}；${usageNote(TERRA_QUOTA_MULTIPLIER)}`,
+        billing: 'weekly-quota',
+        quotaMultiplier: TERRA_QUOTA_MULTIPLIER,
+    },
+    {
+        value: 'qwen-flash-next',
+        label: 'Qwen3.8 Flash Next (xHigh)',
+        emoji: '⚡',
+        desc: 'API 免费，适合不赶时间的需求',
+        costNote: 'API 免费；速度慢约 3 倍',
+        billing: 'free',
+        quotaMultiplier: null,
+    },
+]
 
 export function apiCostRangeForModel(modelValue: string, tier: WishTier): string {
     const model = MODEL_OPTIONS.find((option) => option.value === modelValue) || MODEL_OPTIONS[0]

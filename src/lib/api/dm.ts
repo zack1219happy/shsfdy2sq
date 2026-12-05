@@ -56,7 +56,7 @@ export async function recallMessage(messageId: string): Promise<void> {
 
 export async function getUnreadDmCount(): Promise<number> {
   const { data, error } = await supabase.rpc('get_unread_dm_count')
-  if (error) return 0
+  if (error) throw new Error('获取未读私信失败: ' + error.message)
   return (data as number) ?? 0
 }
 

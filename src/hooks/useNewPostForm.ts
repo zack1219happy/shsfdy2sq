@@ -35,6 +35,7 @@ export function useNewPostForm(options: NewPostFormOptions) {
     const [title, setTitle] = useState('')
     const [content, setContent] = useState('')
     const [submitting, setSubmitting] = useState(false)
+    const pending = useRef(false)
     const [error, setError] = useState<string | null>(null)
     const [dupWarning, setDupWarning] = useState<DupInfo | null>(null)
 
@@ -63,42 +64,42 @@ export function useNewPostForm(options: NewPostFormOptions) {
 
     const doPublish = useCallback(async () => {
         if (!title.trim() || !content.trim()) return
-        setSubmitting(true)
-        setError(null)
-        try {
-            const url = await options.publish(title.trim(), content.trim())
-            clearDraft()
-            router.push(url)
-        } catch (e: unknown) {
-            setError(e instanceof Error && e.message ? e.message : (options.errorFallback ?? '发布失败'))
-        } finally {
-            setSubmitting(false)
-        }
+        const url = await options.publish(title.trim(), content.trim())
+        clearDraft()
+        router.push(url)
     }, [title, content, options, clearDraft, router])
 
     /** 常规提交：先校验、再查重，命中重复则挂起等待用户决断 */
-    const submit = useCallback(async () => {
-        if (submitting) return
-        const invalid = options.validate?.()
-        if (invalid) {
-            setError(invalid)
-            return
-        }
-        if (options.checkDuplicate) {
-            const dup = await options.checkDuplicate(title.trim(), content.trim())
-            if (dup) {
-                setDupWarning(dup)
+    const runSubmit = useCallback(async (force: boolean) => {
+        if (pending.current || !title.trim() || !content.trim()) return
+        pending.current = true
+        setSubmitting(true)
+        setError(null)
+        try {
+            const invalid = options.validate?.()
+            if (invalid) {
+                setError(invalid)
                 return
             }
+            if (!force && options.checkDuplicate) {
+                const dup = await options.checkDuplicate(title.trim(), content.trim())
+                if (dup) {
+                    setDupWarning(dup)
+                    return
+                }
+            }
+            setDupWarning(null)
+            await doPublish()
+        } catch (e: unknown) {
+            setError(e instanceof Error && e.message ? e.message : (options.errorFallback ?? '发布失败'))
+        } finally {
+            pending.current = false
+            setSubmitting(false)
         }
-        await doPublish()
-    }, [submitting, options, title, content, doPublish])
-
+    }, [options, title, content, doPublish])
+    const submit = useCallback(() => runSubmit(false), [runSubmit])
     /** 用户确认重复后的强制发布 */
-    const forceSubmit = useCallback(() => {
-        setDupWarning(null)
-        return doPublish()
-    }, [doPublish])
+    const forceSubmit = useCallback(() => runSubmit(true), [runSubmit])
 
     const dismissDup = useCallback(() => setDupWarning(null), [])
 

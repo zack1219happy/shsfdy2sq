@@ -4,13 +4,10 @@ import FaIcon from '@/components/FaIcon'
 import { UserName } from '@/components/UserName'
 import { BASE_PATH } from '@/lib/constants'
 import { formatDateShort } from '@/lib/forum'
+import { canViewPrivacy } from './types'
 import type { FollowUser, ForumPostItem, PlazaArticleItem, PrivacyLevel } from './types'
 import { PrivacyToggle } from './StatsStrip'
 import styles from '@/styles/mypage.module.css'
-
-function canView(visibility: PrivacyLevel, isSelf: boolean, isMutual: boolean): boolean {
-    return isSelf || visibility === 'public' || (visibility === 'friends' && isMutual)
-}
 
 /** 帖子列表 tab */
 export function PostsTab({
@@ -23,7 +20,7 @@ export function PostsTab({
     visibility: PrivacyLevel
     onToggleVisibility?: () => void
 }) {
-    if (!canView(visibility, isSelf, isMutual)) {
+    if (!canViewPrivacy(visibility, isSelf, isMutual)) {
         return (
             <div className={styles.tabContent}>
                 <div className={styles.placeholderTab}>
@@ -96,7 +93,7 @@ export function ArticlesTab({
     visibility: PrivacyLevel
     onToggleVisibility?: () => void
 }) {
-    if (!canView(visibility, isSelf, isMutual)) {
+    if (!canViewPrivacy(visibility, isSelf, isMutual)) {
         return (
             <div className={styles.tabContent}>
                 <div className={styles.placeholderTab}>
@@ -179,7 +176,7 @@ export function FollowsTab({
     activeSubTab: 'following' | 'followers'
     onSubTabChange: (t: 'following' | 'followers') => void
 }) {
-    if (!canView(visibility, isSelf, isMutual)) {
+    if (!canViewPrivacy(visibility, isSelf, isMutual)) {
         return (
             <div className={styles.tabContent}>
                 <div className={styles.placeholderTab}>

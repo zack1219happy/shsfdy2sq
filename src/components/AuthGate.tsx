@@ -4,15 +4,16 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   getSession,
   login,
-  clearSession,
   clearStoredSession,
+  SESSION_KEY,
+  SESSION_CHECK_INTERVAL_MS,
   tryRestoreSessionFromAuth,
   type UserSession,
 } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import styles from '@/styles/auth.module.css'
 import { UserColorProvider } from '@/lib/user-colors'
-import { BASE_PATH } from '@/lib/constants'
+import { BASE_PATH, SHANGHAI_TIME_ZONE } from '@/lib/constants'
 import { useBrowserNotifications } from '@/lib/useBrowserNotifications'
 
 /* ==============================================================
@@ -34,15 +35,32 @@ export default function AuthGate({ children }: Props) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const [session, setSession] = useState<UserSession | null>(null)
   const [authChecked, setAuthChecked] = useState(false)
+  const [bannedUntil, setBannedUntil] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
+    const syncSession = (event: Event) => {
+      const until = (event as CustomEvent<{ bannedUntil?: string }>).detail?.bannedUntil
+      if (until) setBannedUntil(until)
+      setSession(getSession())
+    }
+    const syncStorage = (event: StorageEvent) => {
+      if (event.key === SESSION_KEY || event.key === null) setSession(getSession())
+    }
+    window.addEventListener('user-session-changed', syncSession)
+    window.addEventListener('storage', syncStorage)
+
+    // 只有 SDK 明确登出时才清理；初始化和临时错误不等于退登。
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        clearStoredSession()
+        setSession(null)
+      }
+    })
+
     const restore = async () => {
-      try {
-        await tryRestoreSessionFromAuth()
-      } catch {
-        clearSession()
-      } finally {
+      try { await tryRestoreSessionFromAuth() }
+      finally {
         if (active) {
           setSession(getSession())
           setAuthChecked(true)
@@ -50,57 +68,39 @@ export default function AuthGate({ children }: Props) {
       }
     }
     void restore()
-    return () => { active = false }
+    return () => {
+      active = false
+      subscription.unsubscribe()
+      window.removeEventListener('user-session-changed', syncSession)
+      window.removeEventListener('storage', syncStorage)
+    }
   }, [])
 
-  // Supabase 会话在其他标签页退出或刷新失败时，立即同步页面状态。
+  // 五分钟检查一次；重新联网或回到前台时按最近成功检查时间补查。
+  const userId = session?.userId
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, authSession) => {
-      if (event === 'SIGNED_OUT' || !authSession) {
-        clearStoredSession()
-        setSession(null)
-        window.dispatchEvent(new CustomEvent('user-session-changed'))
-      }
-    })
-    return () => subscription.unsubscribe()
-  }, [])
-
-  // 定期检查封禁状态（30 秒一次），封禁中则自动退登
-  useEffect(() => {
-    const interval = setInterval(async () => {
-      const s = getSession()
-      if (!s) return
-      const { data } = await supabase.rpc('check_ban', { p_user_id: s.userId })
-      const banned = data ?? (Array.isArray(data) ? data[0] : null)
-      if (banned) {
-        clearSession()
-        setSession(null)
-        window.dispatchEvent(new CustomEvent('user-session-changed'))
-      }
-    }, 30000)
-    return () => clearInterval(interval)
-  }, [])
-
-  useEffect(() => {
-    const handler = () => setSession(getSession())
-    window.addEventListener('user-session-changed', handler)
-    return () => window.removeEventListener('user-session-changed', handler)
-  }, [])
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setSession((prev) => {
-        const s = getSession()
-        if (prev?.userId !== s?.userId || prev?.username !== s?.username) {
-          return s
-        }
-        return prev
-      })
-    }, 5000)
-    return () => clearInterval(interval)
-  }, [])
+    if (!userId) return
+    const check = async (force = false) => {
+      if (!getSession()) { setSession(null); return }
+      await tryRestoreSessionFromAuth(force)
+      setSession(getSession())
+    }
+    const catchUp = () => { void check() }
+    const onVisibility = () => { if (!document.hidden) catchUp() }
+    const timer = window.setInterval(() => { void check(true) }, SESSION_CHECK_INTERVAL_MS)
+    window.addEventListener('online', catchUp)
+    window.addEventListener('focus', catchUp)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('online', catchUp)
+      window.removeEventListener('focus', catchUp)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [userId])
 
   const handleLoginSuccess = useCallback((s: UserSession) => {
+    setBannedUntil(null)
     setSession(s)
     window.dispatchEvent(new CustomEvent('user-session-changed'))
   }, [])
@@ -109,7 +109,7 @@ export default function AuthGate({ children }: Props) {
   useBrowserNotifications(session?.userId ?? null)
 
   if (!mounted || !authChecked) return null
-  if (!session) return <LoginScreen onSuccess={handleLoginSuccess} />
+  if (!session) return <LoginScreen key={bannedUntil ?? "login"} initialBannedUntil={bannedUntil} onSuccess={handleLoginSuccess} />
 
   return (
     <UserColorProvider>
@@ -124,14 +124,16 @@ export default function AuthGate({ children }: Props) {
 
 function LoginScreen({
   onSuccess,
+  initialBannedUntil,
 }: {
   onSuccess: (session: UserSession) => void
+  initialBannedUntil: string | null
 }) {
   const [name, setName] = useState('')
   const [credential, setCredential] = useState('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
-  const [bannedUntil, setBannedUntil] = useState<string | null>(null)
+  const [bannedUntil, setBannedUntil] = useState<string | null>(initialBannedUntil)
   const [banDismissed, setBanDismissed] = useState(false)
 
   const handleSubmit = useCallback(
@@ -169,7 +171,7 @@ function LoginScreen({
 
   const untilStr = bannedUntil
     ? new Date(bannedUntil).toLocaleString('zh-CN', {
-        timeZone: 'Asia/Shanghai',
+        timeZone: SHANGHAI_TIME_ZONE,
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',
