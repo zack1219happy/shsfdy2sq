@@ -117,11 +117,14 @@ export default function ForumListPage() {
 
       {!loading && !error && filtered.length > 0 && (() => {
         const pinned = filtered.filter(p => p.is_pinned)
-        const normal = filtered.filter(p => !p.is_pinned)
+        // 置顶帖子在下面的列表里也保留一个入口：按发帖时间排序，不把置顶抽走
+        const byTime = [...filtered].sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+        )
         return (
           <div className={styles.list}>
             <PinnedSection posts={pinned} goToPost={goToPost} onRefresh={loadPosts} />
-            {normal.map(post => (
+            {byTime.map(post => (
               <PostCard key={post.id} post={post} onClick={() => goToPost(post.id)} onRefresh={loadPosts} />
             ))}
           </div>
@@ -344,8 +347,8 @@ function PostCard({ post, onClick, onRefresh }: { post: ForumPost; onClick: () =
         onKeyDown={(e) => { if (e.key === 'Enter') onClick() }}
         style={contextMenu ? { position: 'relative' } : undefined}
       >
-        <div className={styles.postTitle}>
-          {post.is_pinned && <span style={{ marginRight: 4 }}>📌</span>}
+        <div className={`${styles.postTitle} ${post.is_pinned ? styles.postTitlePinned : ''}`}>
+          {post.is_pinned && <span className={styles.pinBadge}>置顶</span>}
           <span dangerouslySetInnerHTML={{ __html: renderMarkdown(post.title) }} />
         </div>
         <div className={styles.postMeta}>
