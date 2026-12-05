@@ -225,6 +225,26 @@
   margin: 0;
 }
 
+/* 置顶帖在普通列表里的样式：黄底白字小标签 + 淡黄色标题 */
+.pinBadge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f0b429;
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 600;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
+.postTitlePinned {
+  color: #b8860b;
+}
+
 
 .collectionBadge {
   display: inline-flex;
