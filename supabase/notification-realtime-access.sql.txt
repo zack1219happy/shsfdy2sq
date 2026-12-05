@@ -1,2 +1,0 @@
--- Realtime needs SELECT to check the filter and deliver rows; RLS limits rows to their owner.
-GRANT SELECT ON public.notifications TO authenticated;

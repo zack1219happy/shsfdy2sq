@@ -46,6 +46,8 @@ __icon_preview.html
 
 # local migration files (applied via Supabase API)
 *.sql
+*.sql.txt
+supabase/migrations/
 _scripts/
 
 # Echo agent runtime state

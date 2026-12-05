@@ -55,9 +55,9 @@ export function HeaderBar({
     // 学号 → 届数色
     const sDigits = (profile.student_id ?? '').replace(/\D/g, '')
     const sNum = sDigits.length <= 2 ? parseInt(sDigits, 10) : parseInt(sDigits.slice(-2), 10)
-    const badgeColor = sNum >= 1 && sNum <= 5 ? '#e88d9e'
+    const badgeColor = profile.initials_color ?? (sNum >= 1 && sNum <= 5 ? '#e88d9e'
         : sNum >= 51 && sNum <= 70 ? '#4a90d9'
-        : '#999'
+        : '#999')
 
     return (
         <div className={styles.headerBg}>

@@ -62,6 +62,7 @@ export interface UserProfile {
     name: string
     role: string
     student_id?: string | null
+    initials_color?: string
     motto: string
     bio: string
     color: string | null
