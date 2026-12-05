@@ -43,7 +43,7 @@ jobs:
           npx eslint src electron
 
       - name: Offline regression tests
-        run: npm run test:e2e -- e2e/safe-regressions.spec.ts e2e/notification-text.spec.ts e2e/mention-emoji.spec.ts e2e/tag-style.spec.ts --workers=1
+        run: npm run test:e2e -- e2e/safe-regressions.spec.ts e2e/notification-text.spec.ts e2e/mention-emoji.spec.ts e2e/tag-style.spec.ts --workers=1 --tsconfig=tsconfig.json
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}

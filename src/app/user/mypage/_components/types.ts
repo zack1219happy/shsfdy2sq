@@ -89,7 +89,7 @@ export interface ConversationSummary {
 }
 
 /** 判断字符串是否为 UUID（用户主页 URL 参数按此区分 ID / 用户名） */
-export { UUID_RE } from '@/lib/constants'
+export { UUID_RE } from '../../../../lib/constants'
 
 /** 热力图等级 (0–5) */
 export function getHeatmapLevel(points: number): number {

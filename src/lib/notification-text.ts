@@ -1,4 +1,4 @@
-import { UUID_PATTERN } from '@/lib/constants'
+import { UUID_PATTERN } from './constants'
 import type { NotificationType } from '@/types/gist'
 
 export interface NotificationSummaryInput {
