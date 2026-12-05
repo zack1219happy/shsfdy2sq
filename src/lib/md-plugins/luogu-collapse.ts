@@ -1,5 +1,4 @@
 import type MarkdownIt from 'markdown-it'
-import katex from 'katex'
 
 // ============================================================
 // 洛谷折叠框插件（Luogu-style collapsible blocks）
@@ -36,7 +35,7 @@ interface LuoguMeta {
     open: boolean
 }
 
-export function luoguCollapsePlugin(md: MarkdownIt): void {
+export function luoguCollapsePlugin(md: MarkdownIt, renderDisplayMath?: (expression: string) => string): void {
     md.block.ruler.before('fence', 'luogu_collapse', (state, startLine, endLine, silent) => {
         // 匹配开标记行：^:{3,} type [title] {open}
         const lineStart = state.bMarks[startLine] + state.tShift[startLine]
@@ -90,7 +89,7 @@ export function luoguCollapsePlugin(md: MarkdownIt): void {
         const meta = tokens[idx].meta as LuoguMeta
         const openAttr = meta.open ? ' open' : ''
         const type = md.utils.escapeHtml(meta.type)
-        const titleHtml = renderTitleWithLatex(md, meta.title)
+        const titleHtml = renderTitleWithLatex(md, meta.title, renderDisplayMath)
         const innerHtml = md.render(tokens[idx].content)
         return `<details class="callout callout-${type}"${openAttr}><summary>${titleHtml}</summary>\n${innerHtml}</details>\n`
     }
@@ -99,13 +98,13 @@ export function luoguCollapsePlugin(md: MarkdownIt): void {
 /**
  * 渲染折叠框标题：$$...$$ 用 KaTeX（display 模式），其余部分走 inline markdown。
  */
-function renderTitleWithLatex(md: MarkdownIt, raw: string): string {
+function renderTitleWithLatex(md: MarkdownIt, raw: string, renderDisplayMath?: (expression: string) => string): string {
     const parts = raw.split(/\$\$(.+?)\$\$/g)
     let html = ''
     for (let i = 0; i < parts.length; i++) {
         if (i % 2 === 1) {
             try {
-                html += katex.renderToString(parts[i], { displayMode: true, throwOnError: false })
+                html += renderDisplayMath ? renderDisplayMath(parts[i]) : md.utils.escapeHtml('$$' + parts[i] + '$$')
             } catch {
                 html += '$$' + parts[i] + '$$'
             }

@@ -108,7 +108,7 @@ export default function AuthGate({ children }: Props) {
   // Realtime 订阅 + 浏览器通知（必须在条件 return 之前调用，保障 hooks 顺序）
   useBrowserNotifications(session?.userId ?? null)
 
-  if (!mounted || !authChecked) return null
+  if (!mounted || !authChecked) return <div className={styles.startup} role="status">正在连接社区…</div>
   if (!session) return <LoginScreen key={bannedUntil ?? "login"} initialBannedUntil={bannedUntil} onSuccess={handleLoginSuccess} />
 
   return (

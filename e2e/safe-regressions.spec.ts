@@ -258,3 +258,67 @@ test('首页信息流按时间合并、筛选关注且不展示私密文章', as
   expect(mergeHomeFeed(forum, plaza, benben, 'plaza', following).map(e => e.id)).toEqual(['article-1'])
   expect(mergeHomeFeed(forum, plaza, benben, 'benben', following).map(e => e.id)).toEqual(['benben-1'])
 })
+
+test('首页轻量 Markdown 与完整渲染器对普通正文输出完全一致', async () => {
+  const { needsFullMarkdownRenderer } = await import('../src/lib/markdown-loading')
+  const { renderMarkdownWithRegistry: lite } = await import('../src/lib/markdown-lite')
+  const { renderMarkdownWithRegistry: full } = await import('../src/lib/markdown')
+  const registry = { version: 1, students: [], teachers: [], oldToNewSlug: {} }
+  const samples = [
+    '普通正文，**加粗**与 *斜体*',
+    '## 标题\n\n- 第一项\n- 第二项\n\n[站内链接](/wiki/)',
+    '> [!info] 说明\n> 折叠框正文',
+    ':::info[普通标题]{open}\n正文\n:::',
+    '图片 ![示例](example.png) 与 [[Wiki]] 链接',
+    '    indented code\n    second line',
+    '<details><summary>测试</summary>内容</details>',
+    '@someone 和 {表情} 和 [per:测试]',
+    '| A | B |\n|---|---|\n| 1 | 2 |',
+  ]
+  for (const content of samples) {
+    expect(needsFullMarkdownRenderer(content)).toBe(false)
+    expect(lite(content, registry, { anchor: true, emojiContextUserId: 'test' }, false)).toBe(full(content, registry, { anchor: true, emojiContextUserId: 'test' }, false))
+  }
+  for (const content of ['公式 $x^2$', '$$x+y$$', ':::info[$$x$$]\n内容\n:::', '```cpp\nint x;\n```', '~~~python\nx=1\n~~~']) {
+    expect(needsFullMarkdownRenderer(content)).toBe(true)
+  }
+  expect(full('$x^2$', registry)).toContain('katex')
+  expect(full('```cpp\nint x;\n```', registry)).toContain('code-block-wrapper')
+  expect(full(':::info[$$x$$]\n内容\n:::', registry)).toContain('katex')
+})
+
+test('纯文字快路径仅匹配不会发生 Markdown 语义变化的内容', async () => {
+  const { isLiteralMarkdownParagraph } = await import('../src/lib/markdown-loading')
+  const { renderMarkdown } = await import('../src/lib/markdown')
+  for (const text of ['你好，世界！', 'NOIP 2026', '😀 开心', '数学（练习）']) {
+    expect(isLiteralMarkdownParagraph(text)).toBe(true)
+    expect(renderMarkdown(text)).toBe('<p>' + text + '</p>\n')
+  }
+  for (const text of ['', '---', 'https://example.com', 'www.example.com', 'a@b', '@someone', '  indented', '多行\n正文', 'a---b', '`code`', '$x$', '[stu:tqy]', '{表情}', 'a & b', '<img>', '1. list', '(c)', '...']) {
+    expect(isLiteralMarkdownParagraph(text)).toBe(false)
+  }
+})
+
+test('数学与代码引擎分别按实际语法加载，普通波浪号不触发重包', async () => {
+  const { getMarkdownFeatures, MARKDOWN_MATH, MARKDOWN_CODE } = await import('../src/lib/markdown-loading')
+  const { createMarkdownRenderer } = await import('../src/lib/markdown-core')
+  const { mathExtensions } = await import('../src/lib/markdown-math')
+  const { highlightExtensions } = await import('../src/lib/markdown-highlight')
+  const { renderMarkdown } = await import('../src/lib/markdown')
+  const math = createMarkdownRenderer(mathExtensions).renderMarkdown
+  const code = createMarkdownRenderer(highlightExtensions).renderMarkdown
+  const plain = createMarkdownRenderer().renderMarkdown
+  for (const content of ['欢迎灌水~', '~~删除线~~', '`inline code`', '普通公告']) {
+    expect(getMarkdownFeatures(content)).toBe(0)
+    expect(plain(content)).toBe(renderMarkdown(content))
+  }
+  for (const content of ['$x^2$', ':::info[$$x$$]\n公式\n:::', '公式及 **加粗** $a+b$']) {
+    expect(getMarkdownFeatures(content)).toBe(MARKDOWN_MATH)
+    expect(math(content)).toBe(renderMarkdown(content))
+  }
+  for (const content of ['```cpp\nint main() {}\n```', '> ~~~python\n> print(1)\n> ~~~']) {
+    expect(getMarkdownFeatures(content)).toBe(MARKDOWN_CODE)
+    expect(code(content)).toBe(renderMarkdown(content))
+  }
+  expect(getMarkdownFeatures('$x$\n\n```cpp\nint x;\n```')).toBe(MARKDOWN_MATH | MARKDOWN_CODE)
+})

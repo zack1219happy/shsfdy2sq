@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { SUPABASE_URL } from '@/lib/constants'
-import { getSiteTitle, getNavTreeFromDB } from '@/lib/navigation'
+import { getSiteTitle } from '@/lib/navigation'
 import Sidebar from '@/components/Sidebar'
 import FilePad from '@/components/FilePad'
 import AuthGate from '@/components/AuthGate'
@@ -27,7 +27,6 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode
 }) {
-  const tree = await getNavTreeFromDB()
 
   return (
     <html lang="zh-CN" data-scroll-behavior="smooth">
@@ -41,7 +40,7 @@ export default async function RootLayout({
           <ExternalLinkHandler>
           <Sidebar />
           <UserColorProvider>
-            <FilePad tree={tree} />
+            <FilePad />
           </UserColorProvider>
 
           <ImageModal />

@@ -4,27 +4,26 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { usePathname } from 'next/navigation'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faChevronRight, faBars } from '@fortawesome/free-solid-svg-icons'
-import type { NavNode } from '@/lib/navigation'
-import WikiFilePad from './filepad/WikiFilePad'
-import ForumFilePad from './filepad/ForumFilePad'
-import NoticeFilePad from './filepad/NoticeFilePad'
-import UserFilePad from './filepad/UserFilePad'
-import AgreementFilePad from './filepad/AgreementFilePad'
-import DmFilePad from './filepad/DmFilePad'
-import PlazaFilePad from './filepad/PlazaFilePad'
-import WishesFilePad from './filepad/WishesFilePad'
+import dynamic from 'next/dynamic'
 import styles from '@/styles/filepad.module.css'
 
-interface Props {
-  tree: NavNode[]
-}
+const FilePadLoading = () => <p className={styles.lazyStatus} role="status">加载侧栏…</p>
+
+const WikiFilePad = dynamic(() => import('./filepad/WikiFilePad'), { loading: FilePadLoading })
+const ForumFilePad = dynamic(() => import('./filepad/ForumFilePad'), { loading: FilePadLoading })
+const NoticeFilePad = dynamic(() => import('./filepad/NoticeFilePad'), { loading: FilePadLoading })
+const UserFilePad = dynamic(() => import('./filepad/UserFilePad'), { loading: FilePadLoading })
+const AgreementFilePad = dynamic(() => import('./filepad/AgreementFilePad'), { loading: FilePadLoading })
+const DmFilePad = dynamic(() => import('./filepad/DmFilePad'), { loading: FilePadLoading })
+const PlazaFilePad = dynamic(() => import('./filepad/PlazaFilePad'), { loading: FilePadLoading })
+const WishesFilePad = dynamic(() => import('./filepad/WishesFilePad'), { loading: FilePadLoading })
 
 const COLLAPSE_KEY = 'filepad-collapsed'
 
 /** 空订阅：仅用于 SSR/hydration 阶段区分客户端挂载状态 */
 const emptySubscribe = () => () => {}
 
-export default function FilePad({}: Props) {
+export default function FilePad() {
   const pathname = usePathname()
   const visible = pathname !== '/'
 

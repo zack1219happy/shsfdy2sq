@@ -39,7 +39,10 @@
 }
 
 .editorLoading {
-  padding: 40px 16px;
+  min-height: 200px;
+  display: grid;
+  place-items: center;
+  padding: 16px;
   text-align: center;
   color: var(--color-text-light);
   font-size: 0.85rem;

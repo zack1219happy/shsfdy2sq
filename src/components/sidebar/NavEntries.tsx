@@ -70,7 +70,7 @@ export default function HomeNav() {
   return (
     <>
       {entries.map((e) => (
-        <Link
+        <Link prefetch={false}
           key={e.href}
           href={e.href}
           className={styles.navItem}

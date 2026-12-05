@@ -589,3 +589,8 @@ p.md-emoji-line .md-emoji-img {
 .file-link-expired:visited {
   color: #7f1d1d !important;
 }
+
+.home-loading { padding: 2rem; text-align: center; color: var(--color-text-muted); }
+
+.deferred-markdown-status { margin: 0; color: var(--color-text-muted); font-size: .85rem; }
+.deferred-markdown-status button { border: 0; background: transparent; color: var(--color-primary); font: inherit; cursor: pointer; }

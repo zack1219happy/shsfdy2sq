@@ -8,7 +8,7 @@ import type { ForumPost } from '@/types/gist'
 import type { PlazaFeedItem } from '@/types/plaza'
 import { UUID_RE } from '@/lib/constants'
 import FaIcon from '@/components/FaIcon'
-import WikiContent from '@/components/WikiContent'
+import DeferredWikiContent from '@/components/DeferredWikiContent'
 import { UserName } from '@/components/UserName'
 import { createBenben, deleteBenben, fetchBenbenById, fetchBenbenFeed, toggleBenbenLike } from '@/lib/api/benben'
 import { formatDate } from '@/lib/forum'
@@ -175,8 +175,8 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
           <span className={styles.composeLabel}>{composerOpen ? '收起犇犇编辑器' : draft ? '继续编辑犇犇' : '发射犇犇'}</span>
           <FaIcon name="chevron-down" className={composerOpen ? styles.composeChevronOpen : styles.composeChevron} />
         </button>
-        <Link href="/forum/new" className={styles.createLink}>发帖</Link>
-        <Link href="/plaza/new" className={styles.createLink}>写文章</Link>
+        <Link prefetch={false} href="/forum/new" className={styles.createLink}>发帖</Link>
+        <Link prefetch={false} href="/plaza/new" className={styles.createLink}>写文章</Link>
       </div>
       {composerOpen && <div id="benben-composer" className={styles.composer} ref={composerRef}>
         <div className={styles.editorWrap}>
@@ -217,8 +217,8 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
             const post = entry.post
             return <article className={styles.post} key={entry.kind + entry.id}>
               <div className={styles.postMeta}><span className={styles.kind}>{entry.kind === 'forum' ? '帖子' : '文章'}</span><UserName username={post.author_username} userId={post.author_id} /><span className={styles.time}>{formatDate(post.created_at)}</span></div>
-              <Link className={styles.feedTitle} href={entry.kind === 'forum' ? `/forum/post?id=${entry.post.id}` : `/plaza/post?slug=${encodeURIComponent(entry.post.slug)}`}>{post.title}</Link>
-              <div className={styles.feedStats}><span><FaIcon name="thumbs-up" /> {entry.kind === 'forum' ? entry.post.upvotes : entry.post.like_count}</span><span><FaIcon name="comments" /> {post.comment_count}</span><Link className={styles.readMore} href={entry.kind === 'forum' ? `/forum/post?id=${entry.post.id}` : `/plaza/post?slug=${encodeURIComponent(entry.post.slug)}`}>查看详情 →</Link></div>
+              <Link prefetch={false} className={styles.feedTitle} href={entry.kind === 'forum' ? `/forum/post?id=${entry.post.id}` : `/plaza/post?slug=${encodeURIComponent(entry.post.slug)}`}>{post.title}</Link>
+              <div className={styles.feedStats}><span><FaIcon name="thumbs-up" /> {entry.kind === 'forum' ? entry.post.upvotes : entry.post.like_count}</span><span><FaIcon name="comments" /> {post.comment_count}</span><Link prefetch={false} className={styles.readMore} href={entry.kind === 'forum' ? `/forum/post?id=${entry.post.id}` : `/plaza/post?slug=${encodeURIComponent(entry.post.slug)}`}>查看详情 →</Link></div>
             </article>
           }
           const post = entry.post
@@ -231,8 +231,9 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
               </div>
 
               <div className={styles.body}>
-                <WikiContent
+                <DeferredWikiContent
                   content={post.content}
+                  holdWhileMerging={(filter === 'all' || filter === 'following') && (loading || relatedLoading)}
                   contextUserId={post.author_id}
                   className="wiki-body"
                 />
@@ -261,7 +262,7 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
         })}
         {filter !== 'benben' && entries.length > visible && <button className={styles.moreButton} onClick={() => setVisible(n => n + HOME_VISIBLE_SIZE)}>展开更多近期动态</button>}
         {filter === 'benben' && hasMore && <button className={styles.moreButton} onClick={() => void loadMore()} disabled={loadingMore}>{loadingMore ? '加载中…' : '加载更多犇犇'}</button>}
-        {filter !== 'benben' && <div className={styles.feedEnd}>首页展示近期动态 · <Link href="/forum">完整论坛</Link> · <Link href="/plaza">完整文章广场</Link> · <button onClick={() => setFilter('benben')}>全部犇犇</button></div>}
+        {filter !== 'benben' && <div className={styles.feedEnd}>首页展示近期动态 · <Link prefetch={false} href="/forum">完整论坛</Link> · <Link prefetch={false} href="/plaza">完整文章广场</Link> · <button onClick={() => setFilter('benben')}>全部犇犇</button></div>}
       </div>
     </section>
   )

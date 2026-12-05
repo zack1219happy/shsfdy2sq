@@ -288,3 +288,5 @@ a.treePage[data-active]:hover {
     padding-left: 16px;
   }
 }
+
+.lazyStatus { padding: 16px; color: var(--color-text-muted); font-size: .85rem; }
