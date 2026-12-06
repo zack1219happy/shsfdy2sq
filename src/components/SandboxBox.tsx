@@ -6,6 +6,8 @@ import { buildSandboxDocument, SANDBOX_MAX_HEIGHT, SANDBOX_MIN_HEIGHT, SANDBOX_S
 import { callSandboxApi, SandboxApiError } from '@/lib/sandbox-api'
 import { cachedResource, loadOffline } from '@/lib/offline'
 import FaIcon from '@/components/FaIcon'
+import { faDownload } from '@fortawesome/free-solid-svg-icons'
+import { codeActionsHtml, downloadCode } from '@/lib/code-block'
 import styles from '@/styles/sandbox.module.css'
 
 interface Props {
@@ -103,11 +105,12 @@ export default function SandboxBox({ content, noSanitize, scope }: Props) {
     {noSanitize ? <>
       <div className={styles.toolbar}>
         <span><FaIcon name="code"/> 交互内容</span>
-        <button type="button" onClick={toggleFullscreen} title={fullscreen?'退出全屏':'全屏'} aria-label={fullscreen?'退出全屏':'全屏'}><FaIcon name={fullscreen?'compress':'expand'}/></button>
+        <div className="code-block-actions"><button type="button" onClick={()=>downloadCode(content,'sandbox')} title="下载代码" aria-label="下载代码"><FaIcon name={faDownload}/></button>
+        <button type="button" onClick={toggleFullscreen} title={fullscreen?'退出全屏':'全屏'} aria-label={fullscreen?'退出全屏':'全屏'}><FaIcon name={fullscreen?'compress':'expand'}/></button></div>
       </div>
       <div ref={host} className={styles.frame}/>
-    </> : <div className="code-block-wrapper">
-      <div className="code-block-header"><span className="code-lang">sandbox</span><button className="code-copy-btn" data-code-copy-btn title="复制代码">复制</button></div>
+    </> : <div className="code-block-wrapper" data-code-lang="sandbox">
+      <div className="code-block-header"><span className="code-lang">sandbox</span><div className="code-block-action-container" dangerouslySetInnerHTML={{__html:codeActionsHtml}}/></div>
       <pre className="hljs"><code className="language-sandbox">{content}</code></pre>
     </div>}
   </div>

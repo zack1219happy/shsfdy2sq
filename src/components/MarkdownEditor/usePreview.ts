@@ -14,6 +14,7 @@ import { getPreviewLineAtTop } from './scrollSync'
 import { createSandboxPlaceholderPattern } from '@/lib/md-plugins/sandbox-block'
 import { buildSandboxDocument } from '@/lib/sandbox-document'
 import { hydrateFileLinks } from '@/lib/file-links'
+import { codeActionsHtml, escapeCode, renderCodeBlock } from '@/lib/code-block'
 
 interface UsePreviewOptions {
   content: string
@@ -72,17 +73,9 @@ export function usePreview({
       const decoded = decodeURIComponent(payload)
       if (noSanitize) {
         const dataUri = 'data:text/html;charset=utf-8,' + encodeURIComponent(buildSandboxDocument(decoded))
-        return `<iframe src="${dataUri}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="交互预览" style="width:100%;border:none;display:block;min-height:300px"></iframe>`
+        return `<div class="code-block-wrapper" data-code-lang="sandbox" data-code-source="${escapeCode(decoded)}"><div class="code-block-header"><span class="code-lang">sandbox</span>${codeActionsHtml}</div><iframe src="${dataUri}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="交互预览" style="width:100%;border:none;display:block;min-height:300px"></iframe></div>`
       }
-      const escaped = decoded
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-      return (
-        `<div class="code-block-wrapper">` +
-        `<div class="code-block-header"><span class="code-lang">sandbox</span></div>` +
-        `<pre class="hljs"><code class="language-sandbox">${escaped}</code></pre></div>`
-      )
+      return renderCodeBlock(decoded, 'sandbox')
     })
     // 替换 _assets/ 图片为传入的映射（DB base64 等）
     let withAssets = withSandbox

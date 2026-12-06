@@ -14,7 +14,7 @@ export function buildSandboxDocument(content: string, token = '', initial: Stora
   const localImages = /^https?:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(localImageOrigin)
     ? ' ' + localImageOrigin + '/__offline_asset/' : ''
   const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https:; img-src data: blob: https:" + localImages +
-    "; font-src data: https:; media-src data: blob: https:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    "; font-src data: https:; media-src data: blob: https:; connect-src 'none'; worker-src blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   const boot = `(() => {
     const token = ${safeJson(token)};
     const send = (type, data) => { if(token) parent.postMessage({channel:'community-sandbox',token,type,data}, '*') };

@@ -614,3 +614,16 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 .inline-validation-actions button { border: 1px solid var(--color-border); background: var(--color-bg); color: var(--color-text); border-radius: var(--border-radius); padding: 4px 8px; cursor: pointer; }
 .inline-validation-actions button:disabled { opacity: .5; cursor: not-allowed; }
 [data-field-invalid="true"] { border-color: #d34b4b !important; }
+
+
+.code-block-actions {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.code-block-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+}
+.code-download-btn { padding-inline: .4rem; }

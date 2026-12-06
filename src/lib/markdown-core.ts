@@ -8,6 +8,7 @@ import { createEmojiResolver } from './emoji/resolve'
 import { getLibrarySync } from './emoji/store'
 import { isKnownUserId } from './mention/store'
 import { BASE_PATH } from './constants'
+import { renderCodeBlock } from './code-block'
 
 export interface Heading {
   id: string
@@ -88,6 +89,18 @@ export function createMarkdownRenderer(extensions: MarkdownExtensions = {}) {
           }
         }
       })
+    }
+
+    // Fenced and indented blocks share controls, including unhighlighted languages.
+    md.renderer.rules.fence = (tokens, idx) => {
+      const token = tokens[idx]
+      const lang = md.utils.unescapeAll(token.info).trim().split(/\s+/)[0] || ''
+      const inner = opts.highlight && extensions.highlight ? extensions.highlight(md.utils, token.content, lang) : undefined
+      return renderCodeBlock(token.content, lang, inner, opts.injectLn ? token.map?.[0] : undefined)
+    }
+    md.renderer.rules.code_block = (tokens, idx) => {
+      const token = tokens[idx]
+      return renderCodeBlock(token.content, '', undefined, opts.injectLn ? token.map?.[0] : undefined)
     }
 
     // ---------- 共享插件 ----------
@@ -177,6 +190,7 @@ export function createMarkdownRenderer(extensions: MarkdownExtensions = {}) {
     const html = mdInstance.render(stripEmojiSyntax(mdText))
     const div = document.createElement('div')
     div.innerHTML = html
+    div.querySelectorAll('.code-block-header').forEach(el => el.remove())
     const text = (div.textContent || '').replace(/\s+/g, ' ').trim()
     return text.length > maxLen ? text.slice(0, maxLen) + '…' : text
   }
