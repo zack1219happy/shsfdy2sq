@@ -14,6 +14,7 @@ import { UserName } from '@/components/UserName'
 import { createBenben, deleteBenben, fetchBenbenById, fetchBenbenFeed, toggleBenbenLike } from '@/lib/api/benben'
 import { formatDate } from '@/lib/forum'
 import { getSession } from '@/lib/auth'
+import { isOfflineConnection } from '@/lib/offline'
 import { showWarningToast } from '@/lib/toast'
 import { BENBEN_MAX_LENGTH, type BenbenPost } from '@/types/benben'
 import styles from '@/styles/benben.module.css'
@@ -49,6 +50,7 @@ let cachedBenben: { userId: string; posts: BenbenPost[]; cursor: BenbenPost | un
 
 export default function BenbenSection({forum, plaza, following, relatedLoading, relatedError, onRetry}: Props) {
   const userId = getSession()?.userId
+  const readonly = isOfflineConnection() || !userId
   const cached = userId && cachedBenben?.userId === userId ? cachedBenben : null
   const [filter,setFilter] = useState<HomeFeedFilter>('all')
   const [visible,setVisible] = useState(HOME_VISIBLE_SIZE)
@@ -68,12 +70,12 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
     if (new URLSearchParams(location.search).has('benben')) return
     try {
       const saved = sessionStorage.getItem('home-feed-filter')
-      if (FILTERS.some(item => item.value === saved)) {
+      if (FILTERS.some(item => item.value === saved && (!readonly || item.value !== 'following'))) {
         const timer = window.setTimeout(() => setFilter(saved as HomeFeedFilter), 0)
         return () => clearTimeout(timer)
       }
     } catch { /* storage unavailable */ }
-  }, [])
+  }, [readonly])
 
   /** 首页不该被一个失败的接口刷红，这里失败就安静地显示一行提示 */
   const loadFeed = () =>
@@ -188,7 +190,7 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
     <section id="benben" className={styles.section}>
       <RememberScroll pageKey="home" ready={!loading && !relatedLoading} />
       {/* 发射区：默认收起，让动态成为首屏主要内容；草稿保留在组件状态。 */}
-      <div className={styles.composeHeader}>
+      {!readonly && <div className={styles.composeHeader}>
         <button className={styles.composeTrigger} aria-expanded={composerOpen} aria-controls="benben-composer" onClick={() => setComposerOpen(open => !open)}>
           <FaIcon name="laugh-beam" />
           <span className={styles.composeLabel}>{composerOpen ? '收起犇犇编辑器' : draft ? '继续编辑犇犇' : '发射犇犇'}</span>
@@ -196,8 +198,8 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
         </button>
         <Link prefetch={false} href="/forum/new" className={styles.createLink}>发帖</Link>
         <Link prefetch={false} href="/plaza/new" className={styles.createLink}>写文章</Link>
-      </div>
-      {composerOpen && <div id="benben-composer" className={styles.composer} ref={composerRef}>
+      </div>}
+      {!readonly && composerOpen && <div id="benben-composer" className={styles.composer} ref={composerRef}>
         <div className={styles.editorWrap}>
           <MarkdownEditor
             value={draft}
@@ -222,7 +224,7 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
         <span className={styles.time}>最近发布 · 时间倒序</span>
       </div>
       <div className={styles.filters} aria-label="动态分类">
-        {FILTERS.map(item => <button key={item.value} aria-pressed={filter === item.value}
+        {FILTERS.filter(item=>!readonly || item.value!=='following').map(item => <button key={item.value} aria-pressed={filter === item.value}
           className={filter === item.value ? styles.filterActive : styles.filter}
           onClick={() => { setFilter(item.value);setVisible(HOME_VISIBLE_SIZE); try { sessionStorage.setItem('home-feed-filter', item.value) } catch { /* storage unavailable */ } }}>{item.label}</button>)}
       </div>
@@ -261,16 +263,17 @@ export default function BenbenSection({forum, plaza, following, relatedLoading, 
               <div className={styles.actions}>
                 <button
                   className={`${styles.action} ${post.liked_by_me ? styles.actionOn : ''}`}
+                  disabled={readonly}
                   onClick={() => void handleLike(post)}
                   title={post.liked_by_me ? '取消赞' : '赞'}
                 >
                   <FaIcon name="thumbs-up" />
                   {post.like_count > 0 && <span>{post.like_count}</span>}
                 </button>
-                <button className={styles.action} onClick={() => handleReply(post)} title="回复">
+                {!readonly && <button className={styles.action} onClick={() => handleReply(post)} title="回复">
                   <FaIcon name="reply" /> 回复
-                </button>
-                {post.can_delete && (
+                </button>}
+                {!readonly && post.can_delete && (
                   <button className={styles.danger} onClick={() => void handleDelete(post)}>
                     删除
                   </button>

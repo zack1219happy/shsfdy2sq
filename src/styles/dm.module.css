@@ -6,6 +6,8 @@
   display: flex;
   width: 100%;
   height: 100vh;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 }
 
@@ -44,6 +46,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
 }
 
 /* ---- 头部 ---- */
@@ -69,6 +72,8 @@
 .messageList {
   flex: 1;
   overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
@@ -95,6 +100,7 @@
   display: flex;
   flex-direction: column;
   max-width: 70%;
+  min-width: 0;
   gap: 2px;
 }
 
@@ -127,7 +133,9 @@
   border-radius: var(--border-radius);
   font-size: 0.85rem;
   line-height: 1.5;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
   white-space: pre-wrap;
   position: relative;
 }
@@ -239,8 +247,8 @@
 }
 
 .editorWrap {
-  min-height: 80px;
-  max-height: 200px;
+  height: 200px;
+  min-width: 0;
   position: relative;
 }
 
@@ -258,6 +266,8 @@
 .editorInner {
   border: none !important;
   border-radius: 0 !important;
+  min-width: 0;
+  min-height: 0 !important;
 }
 
 /* 编辑器预览：模拟聊天气泡的 pre-wrap 换行（预览所见即所得） */
@@ -299,12 +309,13 @@
 @media (max-width: 768px) {
   .page {
     position: fixed;
-    top: 48px;
+    top: calc(48px + env(safe-area-inset-top, 0px));
     left: 0;
     right: 0;
     bottom: calc(var(--bottom-tab-height) + env(safe-area-inset-bottom, 0px));
     height: auto;
     width: auto;
+    padding-top: 0 !important;
   }
 
   .chatHeader {
@@ -323,4 +334,19 @@
   .bubble {
     font-size: 0.82rem;
   }
+}
+
+/* Keep large messages scrollable inside their bubble, not the viewport. */
+.bubbleContent, .chatHeaderName, .inputArea { min-width: 0; max-width: 100%; }
+.chatHeaderName { overflow-wrap: anywhere; }
+.bubble :global(.katex-display), .bubble pre, .bubble table { max-width: 100%; overflow-x: auto; }
+.bubble table { display: block; }
+.bubble img, .bubble video, .bubble iframe { max-width: 100%; }
+@media (max-width: 768px) {
+  .editorWrap { height: clamp(130px, 28dvh, 200px); }
+  .editorInner :global([class*="paneEditor"]) { min-height: 0; }
+  .editorHint { display: none; }
+  .inputActions { display: flex; justify-content: flex-end; padding: 4px 10px 8px; }
+  .sendBtn { position: static; padding: 6px 22px; }
+  .chatHeader { min-width: 0; }
 }

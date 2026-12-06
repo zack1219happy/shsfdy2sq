@@ -18,7 +18,7 @@ test('portable public snapshot opens without credentials on an offline or isolat
   for(const config of [{online:false,expired:false},{online:true,expired:false},{online:false,expired:true}]){
    const context=await browser.newContext();
    try{
-    const snapshot={version:1,syncedAt:'2026-01-01T00:00:00Z',users:[{id:uid,username:'测试用户'}],profiles:[],posts:[],articles:[],wiki:[{slug:'portable-demo',title:'便携展示测试',content:'不依赖任何登录凭证的离线正文\n\n![便携图片]('+remote+')',frontmatter:{},revision:1,updated_at:'2026-01-01T00:00:00Z'}],wishes:[],comments:[],categories:[],tags:[],collections:[],emojiLibraries:[],wikiAssets:[]};
+    const snapshot={version:1,syncedAt:'2026-01-01T00:00:00Z',users:[{id:uid,username:'测试用户'}],profiles:[],posts:[],articles:[],wiki:[{slug:'portable-demo',title:'便携展示测试',content:'不依赖任何登录凭证的离线正文\n\n![便携图片]('+remote+')',frontmatter:{},revision:1,updated_at:'2026-01-01T00:00:00Z'}],wishes:[],comments:[],categories:[],tags:[],collections:[],emojiLibraries:[],wikiAssets:[],benben:[{id:uid,author_id:uid,author_username:"测试用户",content:"未访问过的离线犇犇",created_at:"2026-01-01T00:00:00Z",like_count:2}],agreements:[{slug:"notice",title:"离线公告",content:"未访问过的离线公告\n\n"+ "https://example.com/"+"a".repeat(240),updated_at:"2026-01-01T00:00:00Z"}]};
     await context.addInitScript(({snapshot,remote,config,uid})=>{
      Object.defineProperty(navigator,'onLine',{get:()=>config.online,configurable:true});
      if(config.expired)localStorage.setItem('wiki_session',JSON.stringify({userId:uid,username:'旧会话',studentId:'mock',name:'测试',role:'super_admin',loginTime:'2020-01-01T00:00:00Z'}));
@@ -37,6 +37,18 @@ test('portable public snapshot opens without credentials on an offline or isolat
     await page.getByText('不依赖任何登录凭证的离线正文',{exact:true}).waitFor({timeout:25000});
     await page.waitForFunction(()=>{const img=document.querySelector('img[alt="便携图片"]');return img?.getAttribute('src')==='/__offline_asset/presentation'&&img.complete&&img.naturalWidth>0},null,{timeout:10000});
     assert.equal(await page.locator('#auth-name').count(),0);
+    assert.equal(writes,0);
+    await page.setViewportSize({width:320,height:700});
+    await page.goto(base+'/?benben='+uid);
+    await page.getByText('未访问过的离线犇犇',{exact:true}).waitFor({timeout:25000});
+    await page.getByText('未访问过的离线公告',{exact:true}).waitFor({timeout:25000});
+    assert.equal(await page.getByRole('button',{name:'发射犇犇'}).count(),0);
+    await page.getByRole('button',{name:'展开公告'}).click();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'home overflows at 320px');
+    await page.goto(base+'/agreement/notice/');
+    await page.getByRole('heading',{name:'离线公告'}).waitFor({timeout:25000});
+    await page.getByText('未访问过的离线公告',{exact:true}).waitFor({timeout:25000});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'notice overflows at 320px');
     assert.equal(writes,0);
     await page.goto(base+'/user/offline/');
     await page.getByRole('heading',{name:'离线内容已就绪'}).waitFor({timeout:25000});

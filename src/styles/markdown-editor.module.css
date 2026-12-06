@@ -5,6 +5,8 @@
 /* ---------- 容器 ---------- */
 .editor {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
   height: 100%;
   min-height: 300px;
   border: 1px solid var(--color-border);
@@ -29,6 +31,7 @@
 /* ---------- 工具栏 ---------- */
 .toolbar {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;

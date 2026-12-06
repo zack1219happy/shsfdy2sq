@@ -3,7 +3,7 @@ const path = require('node:path');
 
 const arrays = ['users','profiles','posts','articles','wiki','wishes','comments','categories','tags'];
 function validSnapshot(s) {
-  return s && s.version === 1 && Number.isFinite(Date.parse(s.syncedAt)) && arrays.every(k => Array.isArray(s[k]));
+  return s && s.version === 1 && Number.isFinite(Date.parse(s.syncedAt)) && arrays.every(k => Array.isArray(s[k])) && ['benben','agreements'].every(k=>s[k]===undefined || Array.isArray(s[k]));
 }
 function createOfflineStore(dir) {
   const file = path.join(dir, 'offline-public-v1.json');

@@ -6,7 +6,7 @@ import { canonicalResourceUrl, attachmentToken, isProjectResource, collectResour
 // Snapshot rows mirror heterogeneous JSON RPC responses; each adapter selects its own fields.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>
-export const offlineSections = ['users','profiles','posts','articles','wiki','wishes','comments','categories','tags'] as const
+export const offlineSections = ['users','profiles','posts','articles','wiki','wishes','comments','categories','tags','benben','agreements'] as const
 export type Snapshot = { version: 1; syncedAt: string } & Record<typeof offlineSections[number], Row[]> & { emojiLibraries?:Row[]; wikiAssets?:Row[]; fileStatuses?:Row[]; collections?:Row[]; pinyinInitials?:Row[] }
 type Stored = { enabled: boolean; snapshot: Snapshot | null }
 type Bridge = { offlineRead(): Promise<Stored>; offlineEnable(value: boolean): Promise<Stored>; offlineSave(value: Snapshot): Promise<Stored>; offlineAssetsRead():Promise<ResourceStatus>; offlineAssetsPlan(value:{items:ResourceSpec[];skipped:number}):Promise<ResourceStatus>; offlineAssetDownload(item:ResourceSpec):Promise<ResourceEntry>; offlineAssetSave(item:ResourceSpec & {mime:string},bytes:Uint8Array):Promise<ResourceEntry> }
@@ -21,6 +21,9 @@ let presentationMode = false
 export function isOfflinePresentation() { return presentationMode }
 export function setOfflinePresentation(enabled: boolean) { presentationMode = enabled }
 export function isOfflineConnection() { return presentationMode || (typeof navigator !== 'undefined' && !navigator.onLine) }
+export function hasCurrentSnapshot(s: Snapshot | null) {
+  return !!s && Array.isArray(s.emojiLibraries) && Array.isArray(s.wikiAssets) && Array.isArray(s.collections) && Array.isArray(s.benben) && Array.isArray(s.agreements)
+}
 export type OfflineState = Stored & { syncing: boolean; error: string; loaded: boolean; resources:ResourceStatus; stage:'idle'|'text'|'resources'; processed:number; failures:number; resourceErrors:{kind:string;label:string;message:string}[] }
 let state: OfflineState = { enabled: false, snapshot: null, syncing: false, error: '', loaded: false, resources:emptyResources(),stage:'idle',processed:0,failures:0,resourceErrors:[] }
 const listeners = new Set<() => void>()
@@ -59,7 +62,7 @@ export async function syncOffline() {
       const { supabase } = await import('./supabase')
       const { data, error } = await supabase.rpc('get_offline_public_snapshot_v2').abortSignal(AbortSignal.timeout(60000))
       if (error) throw new Error(error.message)
-      if (!data || data.version !== 1 || !offlineSections.every(k => Array.isArray(data[k]))) throw new Error('云端快照格式不正确')
+      if (!data || data.version !== 1 || !offlineSections.every(k => Array.isArray(data[k])) || !hasCurrentSnapshot(data)) throw new Error('云端快照格式不正确')
       if (!state.enabled) return
       const snapshot=data as Snapshot
       // Keep only the initials of users included in the public snapshot.
@@ -128,7 +131,25 @@ export function offlineResult(s: Snapshot, name: string, p: Row): unknown {
   const groupFor = (a: Row) => groups.find(g=>g.members.includes(a.id))
   const meta = (g: Row) => ({collection_key:g.author_id+':'+g.prefix,collection_prefix:g.prefix,collection_title:g.title,collection_article_count:g.members.length})
   const comments = (source: string, target: string) => s.comments.filter(c => c.source === source && c.target === target).sort(dateSort).map(({ source: _s, target: _t, ...row }) => row)
+  // Match the server's descending (timestamp, UUID) cursor, not an offset.
+  const benbenRows = () => (s.benben ?? []).map((b):Row=>({...b,liked_by_me:false,is_mine:false,can_delete:false})).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)) || String(b.id).localeCompare(String(a.id)))
   switch (name) {
+    case 'get_benben_feed_page': {
+      if (!s.benben) return undefined
+      const time=p.p_before_time, id=p.p_before_id
+      if ((time == null)!==(id == null)) return []
+      return benbenRows().filter(b=>time==null || b.created_at<time || (b.created_at===time && b.id<id)).slice(0,20)
+    }
+    case 'get_benben_by_id': return s.benben ? benbenRows().filter(b=>b.id===p.p_id) : undefined
+    case 'get_user_benben': {
+      if (!s.benben) return undefined
+      const u=profile(p.p_user_id)
+      if (!u || (u.privacy_posts ?? 'public')!=='public') return []
+      const offset=Math.max(0,Number(p.p_offset)||0)
+      return benbenRows().filter(b=>b.author_id===u.id).slice(offset,offset+50).map(({id,content,created_at})=>({id,content,created_at}))
+    }
+    case 'get_agreement_page': return s.agreements?.filter(a=>a.slug===p.p_slug)
+    case 'get_agreement_slugs': return s.agreements?.map(({slug})=>({slug})).sort((a,b)=>String(a.slug).localeCompare(String(b.slug)))
     case 'emoji_get_library': return s.emojiLibraries?.find(r=>r.user_id===p.p_user_id)?.library ?? {emojis:[],packs:[]}
     case 'emoji_user_packs': {const u=profile(p.p_username);return s.emojiLibraries?.find(r=>r.user_id===u?.id)?.publicPacks??[]}
     case 'get_page_assets': return s.wikiAssets?.find(r=>r.slug===p.p_slug)?.assets??[]

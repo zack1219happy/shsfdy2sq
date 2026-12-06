@@ -176,6 +176,9 @@ img {
    ============================================ */
 
 .wiki-body {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 1rem;
   line-height: 1.7;
   color: #2c2f36;
@@ -465,8 +468,15 @@ h1, h2, h3, h4, h5 {
   }
 }
 .page-content {
+  min-width: 0;
   animation: fadeInUp 0.2s ease-out;
 }
+
+/* Flex children must be allowed to shrink below the intrinsic width of Markdown. */
+.page-content > article { min-width: 0; }
+.page-content > article > div:first-child { flex-wrap: wrap; }
+.content-area { min-width: 0; max-width: 100%; }
+.wiki-body pre, .wiki-body .katex-display { max-width: 100%; overflow-x: auto; }
 
 /* TOC 可见时，补偿右 padding，让内容居中在 sidebar 和 TOC 之间 */
 html[data-toc-visible="true"] .page-content {
@@ -485,6 +495,8 @@ html[data-toc-visible="true"] .page-content {
 
   .content-area {
     margin-left: 0 !important;
+    width: 100%;
+    min-width: 0;
     padding-top: 48px;
   }
 
@@ -496,9 +508,17 @@ html[data-toc-visible="true"] .page-content {
     padding-top: 8px !important;
   }
 
+  html[data-toc-visible="true"] .page-content,
   .page-content {
     padding-right: 0;
   }
+  .page-content > article {
+    width: 100%;
+    padding: 8px 16px 40px !important;
+  }
+  .content-area > article, .content-area > main, .content-area > [class*="page"] { min-width: 0; max-width: 100%; }
+  .wiki-body img, .wiki-body video, .wiki-body iframe { max-width: 100%; }
+  .wiki-body .katex-display { overflow-y: hidden; }
 
   /* Wiki 内容表格横向滚动 */
   .wiki-body table {

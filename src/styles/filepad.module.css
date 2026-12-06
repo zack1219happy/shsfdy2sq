@@ -251,7 +251,7 @@ a.treePage[data-active]:hover {
     left: 0;
     top: 0;
     bottom: 0;
-    width: var(--filepad-mobile-width);
+    width: min(var(--filepad-mobile-width), 100%);
     height: 100%;
     z-index: 1200;
     transform: translateX(-100%);

@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { getOfflineState, subscribeOffline, loadOffline, offlineBridge, isOfflineConnection, isOfflinePresentation, setOfflineEnabled, syncOffline } from '@/lib/offline'
+import { getOfflineState, hasCurrentSnapshot, subscribeOffline, loadOffline, offlineBridge, isOfflineConnection, isOfflinePresentation, setOfflineEnabled, syncOffline } from '@/lib/offline'
 import { formatBytes } from '@/lib/api/files'
 import FaIcon from '@/components/FaIcon'
 import { faBookOpen, faComments, faFileAlt, faUsers, faStar, faComment, faImage, faLaughBeam, faPaperclip, faCheckCircle, faDatabase, faSyncAlt, faExclamationCircle, faInfoCircle, faHdd } from '@fortawesome/free-solid-svg-icons'
@@ -8,7 +8,7 @@ import styles from '@/styles/offline.module.css'
 
 const contentTypes = [
   ['wiki',faBookOpen,'Wiki 页面'],['posts',faComments,'讨论帖子'],
-  ['articles',faFileAlt,'广场文章'],['users',faUsers,'用户资料'],
+  ['articles',faFileAlt,'广场文章'],['benben',faComment,'犇犇'],['agreements',faFileAlt,'公告与协议'],['users',faUsers,'用户资料'],
   ['wishes',faStar,'许愿'],['comments',faComment,'公开评论'],
 ] as const
 const resourceTypes = [
@@ -34,7 +34,7 @@ export default function OfflinePage() {
   const wikiBytes=snapshot?.wikiAssets?.reduce((n,r)=>n+(r.assets??[]).reduce((sum:number,a:{size?:number})=>sum+Number(a.size??0),0),0)??0
   const missing=Math.max(0,state.resources.total-state.resources.entries.length)
   const progress=state.resources.total?Math.min(100,Math.round(state.processed/state.resources.total*100)):100
-  const resourcesUpgraded=!!snapshot?.emojiLibraries && !!snapshot?.wikiAssets && Array.isArray(snapshot?.collections)
+  const resourcesUpgraded=hasCurrentSnapshot(snapshot)
   const status=!state.loaded?'读取本地数据':!state.enabled?'尚未启用':state.syncing?'正在同步':!snapshot?'等待首次同步':!resourcesUpgraded?'需要同步新版内容':missing?'部分资源待同步':'离线内容已就绪'
   const ready=state.enabled&&!!snapshot&&!state.syncing&&!missing&&resourcesUpgraded
   const lastSync=snapshot?new Date(snapshot.syncedAt).toLocaleString('zh-CN',{hour12:false}):'尚未同步'
@@ -67,7 +67,7 @@ export default function OfflinePage() {
       {state.resourceErrors.length>0&&<details className={styles.failureDetails}><summary>查看最近的资源下载失败（{state.failures} 项）</summary><ul>{state.resourceErrors.map((r,i)=><li key={i}><span>{r.label}</span><span>{r.message}</span></li>)}</ul></details>}
       <section className={styles.panel}>
         <div className={styles.sectionHead}><div><h2>社区内容</h2><p className={styles.muted}>所有已同步的公开数据{snapshot?.collections ? ` · ${snapshot.collections.length} 个集锦` : ''}</p></div><span className={styles.meta}>{formatBytes(Math.max(0,textBytes-Math.ceil(wikiBytes*4/3)))}</span></div>
-        <div className={styles.grid}>{contentTypes.map(([key,icon,label])=><div className={styles.metric} key={key}><div className={styles.metricIcon}><FaIcon name={icon}/></div><div><strong>{snapshot?snapshot[key].length.toLocaleString():'—'}</strong><span>{label}</span></div></div>)}</div>
+        <div className={styles.grid}>{contentTypes.map(([key,icon,label])=><div className={styles.metric} key={key}><div className={styles.metricIcon}><FaIcon name={icon}/></div><div><strong>{snapshot?.[key]?.length.toLocaleString()??'—'}</strong><span>{label}</span></div></div>)}</div>
       </section>
       <section className={styles.panel}>
         <div className={styles.sectionHead}><div><h2>资源文件</h2><p className={styles.muted}>图片和表情随正文离线显示，长期附件可下载。</p></div><span className={styles.meta}>{formatBytes(resourceBytes+wikiBytes)}</span></div>

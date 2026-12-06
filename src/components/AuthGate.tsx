@@ -18,7 +18,7 @@ import { supabase } from '@/lib/supabase'
 import styles from '@/styles/auth.module.css'
 import { UserColorProvider } from '@/lib/user-colors'
 import { BASE_PATH, SHANGHAI_TIME_ZONE, SUPABASE_URL } from '@/lib/constants'
-import { loadOffline, syncOffline, offlineBridge, getOfflineState, setOfflinePresentation, isOfflinePresentation } from '@/lib/offline'
+import { loadOffline, syncOffline, offlineBridge, getOfflineState, hasCurrentSnapshot, setOfflinePresentation, isOfflinePresentation } from '@/lib/offline'
 import { useBrowserNotifications } from '@/lib/useBrowserNotifications'
 
 /* ==============================================================
@@ -133,7 +133,7 @@ export default function AuthGate({ children }: Props) {
     const refresh = async () => {
       await loadOffline()
       const s = getOfflineState()
-      if (s.enabled && (!s.snapshot || !s.snapshot.emojiLibraries || !s.snapshot.wikiAssets || Date.now() - Date.parse(s.snapshot.syncedAt) > 5 * 60 * 1000)) await syncOffline()
+      if (s.enabled && (!hasCurrentSnapshot(s.snapshot) || !s.snapshot || Date.now() - Date.parse(s.snapshot.syncedAt) > 5 * 60 * 1000)) await syncOffline()
     }
     void refresh()
     const timer = window.setInterval(refresh, 5 * 60 * 1000)

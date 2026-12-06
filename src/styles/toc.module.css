@@ -121,3 +121,7 @@ html[data-toc-visible="true"] .toc {
 }
 
 /* TOC 显隐由 JS 根据实际可用空间动态决定（见 TableOfContents.tsx） */
+
+@media (max-width: 768px) {
+  html[data-toc-visible="true"] .toc { display: none; }
+}

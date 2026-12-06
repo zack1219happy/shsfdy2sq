@@ -12,6 +12,7 @@ import { fetchPlazaFeed } from '@/lib/api/plaza'
 import { getUnreadCount } from '@/lib/api/notifications'
 import { fetchAgreementPage } from '@/lib/agreement-api'
 import { getSession } from '@/lib/auth'
+import { isOfflineConnection } from '@/lib/offline'
 import { supabase } from '@/lib/supabase'
 import { HOME_PREVIEW_SIZE } from '@/lib/home-feed'
 import type { ForumPost } from '@/types/gist'
@@ -43,7 +44,7 @@ export default function HomePage() {
       fetchForumPosts().then(rows => { next.posts = [...rows].sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, HOME_PREVIEW_SIZE); if (active) setPosts(next.posts) }),
       fetchPlazaFeed(undefined, undefined, HOME_PREVIEW_SIZE, 0, false, false, 'created_at:desc', true).then(rows => { next.articles = rows; if (active) setArticles(rows) }),
       (async () => {
-        if (!session) return
+        if (!session || isOfflineConnection()) return
         const { data, error } = await supabase.rpc('get_user_following', { p_username: session.username })
         if (error) throw error
         next.following = new Set((data ?? []).map((row: { id: string }) => row.id))
@@ -62,7 +63,7 @@ export default function HomePage() {
   useEffect(() => {
     let active = true
     void fetchAgreementPage('notice').then(page => { if (active) setAnnouncement(page?.content ?? '') }).catch(() => { if (active) setAnnouncement('') })
-    const updateUnread = () => { void getUnreadCount().then(n => { if (active) setUnread(n) }).catch(() => {}) }
+    const updateUnread = () => { if (isOfflineConnection() || !session) return; void getUnreadCount().then(n => { if (active) setUnread(n) }).catch(() => {}) }
     updateUnread()
     window.addEventListener('new-notification', updateUnread)
     const entries = Object.entries(titleSlugMap).filter(([,slug]) => slug !== 'people')
@@ -74,7 +75,7 @@ export default function HomePage() {
     // defer client-only random selection until after hydration
     void Promise.resolve().then(() => { if (active) setRandomPages(picks) })
     return () => { active = false; window.removeEventListener('new-notification', updateUnread) }
-  }, [])
+  }, [session])
 
   const popular = [...posts].filter(p => p.comment_count > 0).sort((a,b) => b.comment_count - a.comment_count || Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,3)
 
@@ -95,7 +96,7 @@ export default function HomePage() {
               <h2>你好，{session ? <UserName username={session.username} userId={session.userId} hideTags /> : '同学'}</h2>
               <p>看看班里最近发生了什么。</p>
             </div>
-            <Link prefetch={false} className={styles.noticeLink} href="/notice"><FaIcon name="bell" />{unread === null ? '通知' : unread ? `${unread} 条未读` : '通知'}</Link>
+            {!isOfflineConnection() && session && <Link prefetch={false} className={styles.noticeLink} href="/notice"><FaIcon name="bell" />{unread === null ? '通知' : unread ? `${unread} 条未读` : '通知'}</Link>}
           </div>
           <BenbenSection forum={posts} plaza={articles} following={following} relatedLoading={loading} relatedError={failed} onRetry={() => {setLoading(true);setAttempt(n=>n+1)}} />
         </main>

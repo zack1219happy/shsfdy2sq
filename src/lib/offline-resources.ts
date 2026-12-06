@@ -52,8 +52,8 @@ export function collectResources(snapshot:Snapshot):ResourceSpec[] {
       if(url && attachmentToken(url))add(url,'attachment',a.textContent?.trim())
     }
   }
-  for(const section of ['profiles','posts','articles','wiki','wishes','comments'] as const) {
-    for(const row of snapshot[section]) {
+  for(const section of ['profiles','posts','articles','wiki','wishes','comments','benben','agreements'] as const) {
+    for(const row of snapshot[section]??[]) {
       for(const field of ['content','motto','bio','description']) {
         if(typeof row[field]!=='string' || !row[field])continue
         scanHtml(markdown.render(row[field]))

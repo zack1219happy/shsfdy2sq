@@ -7,8 +7,9 @@ const ts = require('typescript');
 const compile = file => ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/'+file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const source=compile('offline.ts');
 const resources={};
-vm.runInNewContext(compile('offline-resources.ts'),{exports:resources,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL,AbortSignal,fetch,Uint8Array});
-const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',username:'user'}],profiles:[{id:'u',username:'user',privacy_posts:'private',privacy_articles:'public'}],posts:[{id:'f',author_id:'u',title:'post',created_at:'2026-01-01'}],articles:[{id:'a',slug:'article',author_id:'u',title:'文章',content:'正文',is_public:true,category_id:'c',created_at:'2026-01-02',upvote_count:3,has_js:true}],wiki:[{slug:'page',title:'wiki',content:'未访问正文',frontmatter:{}}],wishes:[{id:'w',estimated_tier:'A'}],comments:[{source:'wiki',target:'page',id:'c1',content:'comment',created_at:'2026-01-01'}],categories:[{id:'c'}],tags:[],emojiLibraries:[{user_id:'u',library:{emojis:[{name:'test',url:'https://example.com/emoji.png'}],packs:[]},publicPacks:[]}],wikiAssets:[{slug:'page',assets:[{filename:'x.png',data:'aGVsbG8=',mime_type:'image/png'}]}],fileStatuses:[{share_token:'t',status:'active',expires_at:null}]};
+const document={createElement:()=>{let html='';return {set innerHTML(value){html=value},content:{querySelectorAll(selector){const tag=selector.startsWith('img')?'img':'a',attr=tag==='img'?'src':'href',re=new RegExp('<'+tag+'\\b[^>]*\\b'+attr+'="([^"]*)"[^>]*>(?:([^<]*)</'+tag+'>)?','g');return [...html.matchAll(re)].map(m=>({getAttribute:key=>key===attr?m[1]:null,textContent:m[2]||''}))}}}}};
+vm.runInNewContext(compile('offline-resources.ts'),{exports:resources,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL,AbortSignal,fetch,Uint8Array,document});
+const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',username:'user'}],profiles:[{id:'u',username:'user',privacy_posts:'private',privacy_articles:'public'}],posts:[{id:'f',author_id:'u',title:'post',created_at:'2026-01-01'}],articles:[{id:'a',slug:'article',author_id:'u',title:'文章',content:'正文',is_public:true,category_id:'c',created_at:'2026-01-02',upvote_count:3,has_js:true}],wiki:[{slug:'page',title:'wiki',content:'未访问正文',frontmatter:{}}],wishes:[{id:'w',estimated_tier:'A'}],comments:[{source:'wiki',target:'page',id:'c1',content:'comment',created_at:'2026-01-01'}],categories:[{id:'c'}],tags:[],emojiLibraries:[{user_id:'u',library:{emojis:[{name:'test',url:'https://example.com/emoji.png'}],packs:[]},publicPacks:[]}],wikiAssets:[{slug:'page',assets:[{filename:'x.png',data:'aGVsbG8=',mime_type:'image/png'}]}],fileStatuses:[{share_token:'t',status:'active',expires_at:null}],benben:[],agreements:[]};
 function start(online, network) {
   const exports={};
   const navigator={onLine:online};
@@ -73,3 +74,40 @@ test('presentation uses only local allowlisted RPCs even when browser reports on
  assert.equal(await (await request(api,'get_wiki_page')).text(),'network');
  assert.equal(networkCalls,1);
 });
+
+test('犇犇全量快照按时间和 ID 游标分页，公告与协议可直接访问，私信不缓存',async()=>{
+ const timestamp='2026-12-06T00:00:00+00:00'
+ snapshot.benben=Array.from({length:52},(_,i)=>({id:String(i).padStart(3,'0'),author_id:'u',author_username:'user',content:'犇犇'+i,created_at:timestamp,like_count:2,liked_by_me:true,is_mine:true,can_delete:true}))
+ snapshot.agreements=[{slug:'notice',title:'公告',content:'公告正文'},{slug:'user-agreement',title:'用户协议',content:'协议正文'}]
+ try{
+  const {exports:api}=start(false,async()=>{throw Error('network')})
+  const rpc=async(name,params={})=>(await request(api,name,params)).json()
+  const first=await rpc('get_benben_feed_page')
+  assert.equal(first.length,20);assert.equal(first[0].id,'051')
+  assert.ok(first.every(r=>!r.liked_by_me&&!r.is_mine&&!r.can_delete))
+  const second=await rpc('get_benben_feed_page',{p_before_time:first.at(-1).created_at,p_before_id:first.at(-1).id})
+  const third=await rpc('get_benben_feed_page',{p_before_time:second.at(-1).created_at,p_before_id:second.at(-1).id})
+  assert.equal(new Set([...first,...second,...third].map(r=>r.id)).size,52)
+  assert.equal((await rpc('get_benben_by_id',{p_id:'000'}))[0].content,'犇犇0')
+  assert.deepEqual(await rpc('get_user_benben',{p_user_id:'u'}),[])
+  snapshot.profiles[0].privacy_posts='public'
+  assert.equal((await rpc('get_user_benben',{p_user_id:'u',p_offset:50})).length,2)
+  assert.equal((await rpc('get_agreement_page',{p_slug:'notice'}))[0].content,'公告正文')
+  assert.equal((await rpc('get_agreement_slugs')).length,2)
+  for(const name of ['create_benben','delete_benben','toggle_benben_like','update_agreement_page','get_messages_page','get_notifications_page'])assert.equal((await request(api,name)).status,503)
+ }finally{delete snapshot.benben;delete snapshot.agreements;snapshot.profiles[0].privacy_posts='private'}
+})
+
+test('犇犇和公告正文中的图片、分享附件进入离线资源清单',()=>{
+ const image='https://example.com/benben-image.png'
+ const noticeImage='https://example.com/notice-image.png'
+ const attachment='https://iiiyoafpzfqxpaqheojg.supabase.co/functions/v1/file-gateway/download/00000000-0000-4000-8000-000000000001'
+ snapshot.benben=[{content:'![犇犇图片]('+image+')\n\n[资料附件]('+attachment+')'}]
+ snapshot.agreements=[{slug:'notice',content:'![公告图片]('+noticeImage+')'}]
+ try{
+  const items=resources.collectResources(snapshot)
+  assert.ok(items.some(x=>x.url===image&&x.kind==='image'))
+  assert.ok(items.some(x=>x.url===noticeImage&&x.kind==='image'))
+  assert.ok(items.some(x=>x.url===attachment&&x.kind==='attachment'))
+ }finally{snapshot.benben=[];snapshot.agreements=[]}
+})
