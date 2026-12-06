@@ -1,0 +1,129 @@
+name: Build Windows installer
+
+run-name: Windows installer ${{ inputs.release_tag }} · ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Release tag (must match package.json)
+        required: true
+        type: string
+      request_id:
+        description: Build request identifier
+        required: true
+        type: string
+      source_sha:
+        description: Exact main commit to build
+        required: true
+        type: string
+      publish:
+        description: Upload installer to existing Release
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-installer-${{ inputs.release_tag }}
+  cancel-in-progress: true
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Validate source and release version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          version=$(node -p "require('./package.json').version")
+          test "v$version" = "$RELEASE_TAG"
+          gh release view "$RELEASE_TAG" >/dev/null
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static application
+        run: npm run export
+        env:
+          NEXT_PUBLIC_BASE_PATH: ''
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Prepare app icon
+        run: node build_scripts/prepare-app-icon.js
+
+      - name: Build NSIS setup
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Verify installer archive and application version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = "release/v$env:VERSION/上中二旦社区-$env:VERSION-win_x64-setup.exe"
+          if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Installer missing" }
+          $seven = "$env:ProgramFiles/7-Zip/7z.exe"
+          & $seven t $file
+          if ($LASTEXITCODE -ne 0) { throw "Installer archive check failed" }
+          $entries = & $seven l $file
+          if ($LASTEXITCODE -ne 0 -or !($entries -match 'app-64\.7z')) { throw "Installer payload missing" }
+          node -e "const a=require('@electron/asar'); const p='release/v'+process.env.VERSION+'/win-unpacked/resources/app.asar'; if(JSON.parse(a.extractFile(p,'package.json')).version!==process.env.VERSION)throw Error('version mismatch'); for(const f of ['electron/main.js','electron/portable-data.js','out/user/offline/index.html'])if(!a.extractFile(p,f).length)throw Error(f)"
+          if ($LASTEXITCODE -ne 0) { throw "Application verification failed" }
+          $dest = "release/shangzhongerdan-community-$env:VERSION-win_x64-setup.exe"
+          Copy-Item -LiteralPath $file -Destination $dest
+          Get-FileHash -Algorithm SHA256 -LiteralPath $dest
+
+      - name: Smoke-test installation and uninstallation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = (Resolve-Path "release/shangzhongerdan-community-$env:VERSION-win_x64-setup.exe").Path
+          $target = Join-Path $env:RUNNER_TEMP 'community-installer-test'
+          $p = Start-Process -FilePath $file -ArgumentList "/S /D=$target" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Install failed: $($p.ExitCode)" }
+          $asar = Join-Path $target 'resources/app.asar'
+          if (!(Test-Path -LiteralPath $asar)) { throw "Installed ASAR missing" }
+          $expected = (Get-FileHash -Algorithm SHA256 -LiteralPath "release/v$env:VERSION/win-unpacked/resources/app.asar").Hash
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -ne $expected) { throw "Installed application differs" }
+          $uninstall = Get-ChildItem -LiteralPath $target -Filter 'Uninstall*.exe' -File | Select-Object -First 1
+          if (!$uninstall) { throw "Uninstaller missing" }
+          $p = Start-Process -FilePath $uninstall.FullName -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Uninstall failed: $($p.ExitCode)" }
+          if (Test-Path -LiteralPath $asar) { throw "Application not removed" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-setup
+          path: release/shangzhongerdan-community-${{ env.VERSION }}-win_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish installer only
+        if: inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          file="shangzhongerdan-community-$VERSION-win_x64-setup.exe"
+          gh release upload "$RELEASE_TAG" "release/$file#上中二旦社区-$VERSION-win_x64-setup.exe" --clobber
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.name == "'"$file"'") | {name,size,digest}'

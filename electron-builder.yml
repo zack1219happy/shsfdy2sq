@@ -1,6 +1,6 @@
 # ============================================
 # Electron 桌面版打包配置
-# Windows x64 便携版 + Linux x64 / ARM64 deb
+# Windows x64 便携版 / 安装版 + Linux x64 / ARM64 deb
 # ============================================
 appId: shsfdy2sq
 productName: 二旦社区
@@ -22,6 +22,9 @@ files:
 win:
   target:
     - target: portable
+      arch:
+        - x64
+    - target: nsis
       arch:
         - x64
   icon: build_resources/community-icon.png
@@ -46,9 +49,14 @@ linux:
   description: 上中二旦社区桌面版，提供班级知识库、论坛、社区广场与离线访问能力。
 
 nsis:
+  artifactName: "上中二旦社区-${version}-win_${arch}-setup.${ext}"
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: 二旦社区
+  deleteAppDataOnUninstall: false
+  installerLanguages:
+    - zh_CN
+    - en_US

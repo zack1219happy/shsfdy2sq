@@ -22,7 +22,7 @@ jobs:
           - os: windows-latest
             platform: win
             arch: x64
-            command: npx electron-builder --win portable --x64 --publish never
+            command: npx electron-builder --win portable nsis --x64 --publish never
           - os: ubuntu-24.04
             platform: linux
             arch: x64
@@ -70,11 +70,22 @@ jobs:
         shell: bash
         run: mv "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-linux_amd64.deb" "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-linux_x64.deb"
 
+      - name: Upload Windows installer
+        if: matrix.platform == 'win'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-win-x64-setup
+          path: release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-win_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Upload release asset
         uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
-          path: release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-${{ matrix.platform }}_${{ matrix.arch }}.*
+          path: |
+            release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-${{ matrix.platform }}_${{ matrix.arch }}.exe
+            release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-${{ matrix.platform }}_${{ matrix.arch }}.deb
           if-no-files-found: error
           retention-days: 1
 
@@ -102,9 +113,9 @@ jobs:
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          for platform in win_x64 linux_x64 linux_arm64; do
+          for platform in win_x64 win_x64-setup linux_x64 linux_arm64; do
             ext=deb
-            if [ "$platform" = win_x64 ]; then ext=exe; fi
+            if [[ "$platform" = win_* ]]; then ext=exe; fi
             mv "release-assets/上中二旦社区-$version-$platform.$ext" "release-assets/shangzhongerdan-community-$version-$platform.$ext"
           done
           if ! gh release view "$tag" >/dev/null 2>&1; then
@@ -112,6 +123,7 @@ jobs:
           fi
           gh release upload "$tag" \
             "release-assets/shangzhongerdan-community-$version-win_x64.exe#上中二旦社区-$version-win_x64.exe" \
+            "release-assets/shangzhongerdan-community-$version-win_x64-setup.exe#上中二旦社区-$version-win_x64-setup.exe" \
             "release-assets/shangzhongerdan-community-$version-linux_x64.deb#上中二旦社区-$version-linux_x64.deb" \
             "release-assets/shangzhongerdan-community-$version-linux_arm64.deb#上中二旦社区-$version-linux_arm64.deb" \
             --clobber
