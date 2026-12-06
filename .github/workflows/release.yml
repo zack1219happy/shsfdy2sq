@@ -42,6 +42,13 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Verify release version
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: npm ci
 
@@ -61,13 +68,13 @@ jobs:
       - name: Normalize Linux x64 artifact name
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
         shell: bash
-        run: mv release/v1.1.0/上中二旦社区-1.1.0-linux_amd64.deb release/v1.1.0/上中二旦社区-1.1.0-linux_x64.deb
+        run: mv "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-linux_amd64.deb" "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-linux_x64.deb"
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
-          path: release/v1.1.0/上中二旦社区-1.1.0-${{ matrix.platform }}_${{ matrix.arch }}.*
+          path: release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-${{ matrix.platform }}_${{ matrix.arch }}.*
           if-no-files-found: error
           retention-days: 1
 
@@ -87,29 +94,25 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Prepare GitHub-compatible asset filenames
-        shell: bash
-        run: |
-          mv "release-assets/上中二旦社区-1.1.0-win_x64.exe" "release-assets/shangzhongerdan-community-1.1.0-win_x64.exe"
-          mv "release-assets/上中二旦社区-1.1.0-linux_x64.deb" "release-assets/shangzhongerdan-community-1.1.0-linux_x64.deb"
-          mv "release-assets/上中二旦社区-1.1.0-linux_arm64.deb" "release-assets/shangzhongerdan-community-1.1.0-linux_arm64.deb"
-
-      - name: Publish GitHub Release
+      - name: Prepare and publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          tag="${GITHUB_REF_NAME}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release edit "$tag" --title "上中二旦社区 1.1.0" --notes-file docs/releases/1.1.0.md --latest
-          else
-            gh release create "$tag" --title "上中二旦社区 1.1.0" --notes-file docs/releases/1.1.0.md --latest --verify-tag
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          for platform in win_x64 linux_x64 linux_arm64; do
+            ext=deb
+            if [ "$platform" = win_x64 ]; then ext=exe; fi
+            mv "release-assets/上中二旦社区-$version-$platform.$ext" "release-assets/shangzhongerdan-community-$version-$platform.$ext"
+          done
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "上中二旦社区 $version" --notes-file "docs/releases/$version.md" --draft --verify-tag
           fi
           gh release upload "$tag" \
-            "release-assets/shangzhongerdan-community-1.1.0-win_x64.exe#上中二旦社区-1.1.0-win_x64.exe" \
-            "release-assets/shangzhongerdan-community-1.1.0-linux_x64.deb#上中二旦社区-1.1.0-linux_x64.deb" \
-            "release-assets/shangzhongerdan-community-1.1.0-linux_arm64.deb#上中二旦社区-1.1.0-linux_arm64.deb" \
+            "release-assets/shangzhongerdan-community-$version-win_x64.exe#上中二旦社区-$version-win_x64.exe" \
+            "release-assets/shangzhongerdan-community-$version-linux_x64.deb#上中二旦社区-$version-linux_x64.deb" \
+            "release-assets/shangzhongerdan-community-$version-linux_arm64.deb#上中二旦社区-$version-linux_arm64.deb" \
             --clobber
-          for old_asset in "-1.1.0-win_x64.exe" "-1.1.0-linux_x64.deb" "-1.1.0-linux_arm64.deb"; do
-            gh release delete-asset "$tag" "$old_asset" --yes || true
-          done
+          gh release edit "$tag" --title "上中二旦社区 $version" --notes-file "docs/releases/$version.md" --draft=false --prerelease=false --latest

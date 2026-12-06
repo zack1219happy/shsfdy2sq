@@ -8,7 +8,7 @@ copyright: Copyright © 2026 上中二旦
 
 # 发布文件名由各平台 artifactName 统一控制。
 directories:
-  output: release/v1.1.0
+  output: release/v${version}
 
 
 # 桌面端静态导出不需要在打包机上重新编译 node-pty 等可选原生依赖。
