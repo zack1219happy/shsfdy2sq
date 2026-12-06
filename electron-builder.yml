@@ -10,8 +10,6 @@ copyright: Copyright © 2026 上中二旦
 directories:
   output: release/v1.1.0
 
-# 桌面资源体积较大且便携包无需追求极限压缩，优先缩短打包时间。
-compression: store
 
 # 桌面端静态导出不需要在打包机上重新编译 node-pty 等可选原生依赖。
 npmRebuild: false
