@@ -65,3 +65,16 @@ test('文件网关只跟随本项目的签名文件地址，外站重定向拒�
  await assert.rejects(downloadProjectAsset(file,async()=>new Response(null,{status:302,headers:{location:'https://example.com/file'}})),/Untrusted/);
  await assert.rejects(downloadProjectAsset({...image,kind:'image'},fetcher),/Unsupported/);
 });
+
+test('附件持久化上限为 100 MiB，图片上限仍为 20 MiB',async()=>{
+ const {downloadProjectAsset,MAX,MAX_ATTACHMENT}=require('../electron/offline-assets');
+ const origin='https://iiiyoafpzfqxpaqheojg.supabase.co';
+ const attachment={kind:'attachment',url:origin+'/functions/v1/file-gateway/download/00000000-0000-4000-8000-000000000001'};
+ const image={kind:'image',url:origin+'/storage/v1/object/public/images/test.png'};
+ const response=(size,mime)=>async()=>new Response(new Uint8Array([1]),{headers:{'content-type':mime,'content-length':String(size)}});
+ assert.equal(MAX_ATTACHMENT,100*1024*1024);
+ assert.equal(MAX,20*1024*1024);
+ assert.equal((await downloadProjectAsset(attachment,response(MAX_ATTACHMENT,'application/octet-stream'))).bytes.length,1);
+ await assert.rejects(downloadProjectAsset(attachment,response(MAX_ATTACHMENT+1,'application/octet-stream')),/size/);
+ await assert.rejects(downloadProjectAsset(image,response(MAX+1,'image/png')),/size/);
+});

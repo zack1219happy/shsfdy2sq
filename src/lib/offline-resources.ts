@@ -1,6 +1,6 @@
 'use client'
 import MarkdownIt from 'markdown-it'
-import { SUPABASE_URL } from './constants'
+import { SUPABASE_URL, EXPIRING_FILE_THRESHOLD } from './constants'
 import type { Snapshot } from './offline'
 
 export type ResourceKind = 'image' | 'emoji' | 'attachment'
@@ -8,7 +8,7 @@ export type ResourceSpec = { url:string; kind:ResourceKind; name?:string }
 export type ResourceEntry = ResourceSpec & { href:string; size:number; mime:string }
 export type ResourceStatus = { entries:ResourceEntry[]; total:number; skipped:number }
 export const emptyResources = (): ResourceStatus => ({ entries:[],total:0,skipped:0 })
-const MAX_BYTES = 20 * 1024 * 1024
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const markdown = new MarkdownIt({html:true,linkify:true})
 const filePath = /^\/functions\/v1\/file-gateway\/download\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i
 
@@ -76,12 +76,14 @@ export function collectResources(snapshot:Snapshot):ResourceSpec[] {
 }
 
 export async function downloadResource(item:ResourceSpec):Promise<{bytes:Uint8Array;mime:string;name:string}> {
-  const response=await fetch(item.url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(45000)})
+  const response=await fetch(item.url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(item.kind==='attachment'?180000:45000)})
   if(!response.ok)throw new Error('HTTP '+response.status)
   const mime=(response.headers.get('content-type')??'').split(';')[0].trim().toLowerCase()
   if(item.kind!=='attachment' && !/^image\/(png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml)$/.test(mime))throw new Error('不是受支持的图片')
+  const maxBytes=item.kind==='attachment'?EXPIRING_FILE_THRESHOLD:MAX_IMAGE_BYTES
+  const sizeError='文件超过 '+(maxBytes/1048576)+' MiB'
   const declared=Number(response.headers.get('content-length')??0)
-  if(declared>MAX_BYTES)throw new Error('文件超过 20 MiB')
+  if(declared>maxBytes)throw new Error(sizeError)
   if(!response.body)throw new Error('响应无内容')
   const reader=response.body.getReader()
   const chunks:Uint8Array[]=[]
@@ -91,7 +93,7 @@ export async function downloadResource(item:ResourceSpec):Promise<{bytes:Uint8Ar
       const {done,value}=await reader.read()
       if(done)break
       size+=value.length
-      if(size>MAX_BYTES)throw new Error('文件超过 20 MiB')
+      if(size>maxBytes)throw new Error(sizeError)
       chunks.push(value)
     }
   } catch(e) {await reader.cancel().catch(()=>{});throw e}

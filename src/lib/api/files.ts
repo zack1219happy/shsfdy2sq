@@ -5,7 +5,7 @@ import { getSession } from '@/lib/auth'
 import { SHANGHAI_TIME_ZONE, SUPABASE_URL } from '@/lib/constants'
 
 export const MAX_FILE_SIZE = 200 * 1024 * 1024
-export const EXPIRING_FILE_THRESHOLD = 20 * 1024 * 1024
+export { EXPIRING_FILE_THRESHOLD } from '@/lib/constants'
 // 与现有服务端文件槽规则一致；此处仅供界面说明。
 export const FILE_EXPIRY_MINUTES = 30
 

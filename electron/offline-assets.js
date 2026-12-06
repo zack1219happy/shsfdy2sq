@@ -6,6 +6,8 @@ const { pipeline } = require('node:stream/promises');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const MAX = 20 * 1024 * 1024;
+const MAX_ATTACHMENT = 100 * 1024 * 1024;
+const maxBytes = kind => kind === 'attachment' ? MAX_ATTACHMENT : MAX;
 const hash = s => createHash('sha256').update(s).digest('hex');
 const imageMime = /^image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon|svg\+xml)$/i;
 const prefix = '/__offline_asset/';
@@ -21,7 +23,7 @@ function projectAssetUrl(item) {
 async function downloadProjectAsset(item, fetcher = fetch) {
   const start = projectAssetUrl(item);
   if (!start) throw Error('Unsupported project resource URL');
-  const signal = AbortSignal.timeout(45000);
+  const signal = AbortSignal.timeout(item.kind === 'attachment' ? 180000 : 45000);
   let response = await fetcher(start.href,{redirect:'manual',signal});
   if ([301,302,303,307,308].includes(response.status)) {
     const location = response.headers.get('location');
@@ -34,12 +36,13 @@ async function downloadProjectAsset(item, fetcher = fetch) {
   if (!response.ok) throw Error('HTTP '+response.status);
   const mime=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
   if (item.kind!=='attachment' && !imageMime.test(mime)) throw Error('Not a supported image');
-  if (Number(response.headers.get('content-length')||0)>MAX || !response.body) throw Error('Invalid resource size');
+  const limit = maxBytes(item.kind);
+  if (Number(response.headers.get('content-length')||0)>limit || !response.body) throw Error('Invalid resource size');
   let size=0;
   const parts=[];
   for await (const chunk of response.body) {
     size+=chunk.byteLength;
-    if(size>MAX)throw Error('Resource exceeds 20 MiB');
+    if(size>limit)throw Error('Resource exceeds '+(limit/1048576)+' MiB');
     parts.push(Buffer.from(chunk));
   }
   if(!size)throw Error('Empty resource');
@@ -122,7 +125,7 @@ function createAssetStore(dir) {
         if (!enabled) throw Error('Offline synchronization disabled');
         const v=normalize(item), key=v && hash(v.url);
         if (!v || desired.get(key)?.kind!==v.kind) throw Error('Resource not in current plan');
-        if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength>MAX) throw Error('Invalid resource size');
+        if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength>maxBytes(v.kind)) throw Error('Invalid resource size');
         const mime=String(item.mime||'').split(';')[0].trim().toLowerCase();
         if (v.kind!=='attachment' && !imageMime.test(mime)) throw Error('Not a supported image');
         const meta={...v,size:bytes.byteLength,mime:v.kind==='attachment'?'application/octet-stream':mime,name:safeName(item.name)};
@@ -157,4 +160,4 @@ function createAssetStore(dir) {
   };
   return api;
 }
-module.exports={createAssetStore,downloadProjectAsset,projectAssetUrl,MAX};
+module.exports={createAssetStore,downloadProjectAsset,projectAssetUrl,MAX,MAX_ATTACHMENT};

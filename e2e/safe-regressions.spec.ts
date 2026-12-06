@@ -222,7 +222,7 @@ test('上传 ID、附件大小和过期规则保持兼容', async () => {
   expect(ids.every(id => UUID_RE.test(id))).toBe(true)
   expect(UUID_RE.test('ABCDEF01-0000-0000-0000-ABCDEF012345')).toBe(true)
   expect(UUID_RE.test('not-uuid')).toBe(false)
-  expect([MAX_FILE_SIZE, EXPIRING_FILE_THRESHOLD, FILE_EXPIRY_MINUTES]).toEqual([200 * 1024 * 1024, 20 * 1024 * 1024, 30])
+  expect([MAX_FILE_SIZE, EXPIRING_FILE_THRESHOLD, FILE_EXPIRY_MINUTES]).toEqual([200 * 1024 * 1024, 100 * 1024 * 1024, 30])
 })
 
 test('通知新旧路由统一解析，保留编码与特殊路径行为', async () => {
