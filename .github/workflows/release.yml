@@ -22,15 +22,15 @@ jobs:
           - os: windows-latest
             platform: win
             arch: x64
-            command: npx electron-builder --win portable --x64
+            command: npx electron-builder --win portable --x64 --publish never
           - os: ubuntu-24.04
             platform: linux
             arch: x64
-            command: npx electron-builder --linux deb --x64
+            command: npx electron-builder --linux deb --x64 --publish never
           - os: ubuntu-24.04-arm
             platform: linux
             arch: arm64
-            command: npx electron-builder --linux deb --arm64
+            command: npx electron-builder --linux deb --arm64 --publish never
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -57,6 +57,11 @@ jobs:
 
       - name: Package desktop application
         run: ${{ matrix.command }}
+
+      - name: Normalize Linux x64 artifact name
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        shell: bash
+        run: mv release/v1.1.0/上中二旦社区-1.1.0-linux_amd64.deb release/v1.1.0/上中二旦社区-1.1.0-linux_x64.deb
 
       - name: Upload release asset
         uses: actions/upload-artifact@v4

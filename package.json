@@ -14,9 +14,9 @@
     "start": "next start",
     "lint": "eslint .",
     "test:e2e": "node node_modules/@playwright/test/cli.js test",
-    "build:exe": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder --win portable --x64",
-    "build:linux": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder --linux deb",
-    "build:desktop": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder"
+    "build:exe": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder --win portable --x64 --publish never",
+    "build:linux": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder --linux deb --publish never",
+    "build:desktop": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder --publish never"
   },
   "overrides": {
     "@letta-ai/letta-code": {
