@@ -1,12 +1,20 @@
 # ============================================
-# electron-builder 配置 — Windows 安装包
+# Electron 桌面版打包配置
+# Windows x64 便携版 + Linux x64 / ARM64 deb
 # ============================================
 appId: shsfdy2sq
 productName: 二旦社区
 copyright: Copyright © 2026 上中二旦
 
+# 发布文件名由各平台 artifactName 统一控制。
 directories:
-  output: release
+  output: release/v1.1.0
+
+# 桌面资源体积较大且便携包无需追求极限压缩，优先缩短打包时间。
+compression: store
+
+# 桌面端静态导出不需要在打包机上重新编译 node-pty 等可选原生依赖。
+npmRebuild: false
 
 files:
   - electron/**/*
@@ -18,10 +26,26 @@ win:
     - target: portable
       arch:
         - x64
-  icon: out/logo.png
+  icon: build_resources/community-icon.png
+  signExecutable: false
+  artifactName: "上中二旦社区-${version}-win_${arch}.${ext}"
   electronLanguages:
     - zh-CN
     - en-US
+
+linux:
+  target:
+    - target: deb
+      arch:
+        - x64
+        - arm64
+  icon: build_resources/community-icon.png
+  artifactName: "上中二旦社区-${version}-linux_${arch}.${ext}"
+  category: Education
+  syncDesktopName: true
+  maintainer: 上中二旦
+  synopsis: 班级知识库与社区交流
+  description: 上中二旦社区桌面版，提供班级知识库、论坛、社区广场与离线访问能力。
 
 nsis:
   oneClick: false

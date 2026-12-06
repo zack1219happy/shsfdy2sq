@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -44,6 +45,9 @@ export default function ForumPostPage() {
     const [session, setSession] = useState<{ userId: string; username: string } | null>(null)
     const [myVote, setMyVote] = useState<'up' | 'down' | null>(null)
     const [editing, setEditing] = useState(false)
+    const { touch: touchEdit, revealAll: revealEditErrors, isVisible: isEditErrorVisible } = useValidationVisibility(editing)
+    const showTitleError = isEditErrorVisible('title')
+    const showContentError = isEditErrorVisible('content')
     const [editTitle, setEditTitle] = useState('')
     const [editContent, setEditContent] = useState('')
     const [editExcludedIds, setEditExcludedIds] = useState<string[]>([])
@@ -157,7 +161,9 @@ export default function ForumPostPage() {
 
     const titleError = textError(editTitle,100,'标题')
     const submitEdit = async () => {
-        if (!post || titleError || !editContent.trim() || submitting) return
+        if (!post || submitting) return
+        revealEditErrors()
+        if (titleError || !editContent.trim()) return
         setSubmitting(true)
         try {
             await updateForumPost(post.id, editTitle.trim(), editContent.trim(), editExcludedIds, editAgentVisible)
@@ -185,9 +191,9 @@ export default function ForumPostPage() {
                         type="text"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        {...invalidField(titleError)}
-                        autoFocus
-                    /><FieldError error={titleError} /></div>
+                        {...invalidField(titleError, showTitleError)}
+                        onFocus={() => touchEdit('title')}
+                    /><FieldError error={titleError} visible={showTitleError} /></div>
                 ) : (
                     <h1 className={pd.detailTitle} dangerouslySetInnerHTML={{ __html: renderMarkdown(post.title) }} />
                 )}
@@ -225,12 +231,13 @@ export default function ForumPostPage() {
                             agentVisible={editAgentVisible}
                             onAgentVisibleChange={setEditAgentVisible}
                         />
-                        <div className={styles.editorWrapper} style={{ minHeight: '300px' }}>
+                        <div className={styles.editorWrapper} style={{ minHeight: '300px' }} data-field-invalid={showContentError && !editContent.trim()} onFocusCapture={() => touchEdit('content')} onClick={() => touchEdit('content')}>
                             <MarkdownEditor value={editContent} onChange={setEditContent} className={styles.editorNoBorder} />
                         </div>
+                        <FieldError error={editContent.trim() ? '' : '请输入正文'} visible={showContentError} />
                         <div className={styles.formActions}>
                             <button className={`${styles.btn} ${styles.btnOutline}`} onClick={cancelEdit}>取消</button>
-                            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={submitEdit} disabled={submitting || !!titleError || !editContent.trim()}>
+                            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={submitEdit} disabled={submitting}>
                                 {submitting ? '保存中&hellip;' : '保存'}
                             </button>
                         </div>

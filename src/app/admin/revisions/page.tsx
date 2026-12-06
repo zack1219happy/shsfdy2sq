@@ -2,6 +2,7 @@
 
 import { integerError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -436,6 +437,9 @@ function ReviewActionBar({ comment, onCommentChange, points, onPointsChange, onR
     submitting: boolean
 }) {
     const pointsError = integerError(points,0,1000)
+    const { touch, revealAll, isVisible } = useValidationVisibility()
+    const showPointsError = isVisible('points')
+    const handleApprove = () => { revealAll(); if (!pointsError) onApprove() }
     return (
         <div className={styles.actionBar}>
             <input
@@ -452,17 +456,18 @@ function ReviewActionBar({ comment, onCommentChange, points, onPointsChange, onR
                     className={styles.pointsInput}
                     type="text"
                     inputMode="numeric"
-                    {...invalidField(pointsError)}
+                    {...invalidField(pointsError, showPointsError)}
                     value={points}
                     disabled={submitting}
                     onChange={(e) => onPointsChange(e.target.value)}
+                    onFocus={() => touch('points')}
                 />
             </label>
-            <FieldError error={pointsError} /></div>
+            <FieldError error={pointsError} visible={showPointsError} /></div>
             <button className={`${forumStyles.btn} ${forumStyles.btnOutline}`} onClick={onReject} disabled={submitting}>
                 {submitting ? '处理中…' : '驳回'}
             </button>
-            <button className={`${forumStyles.btn} ${forumStyles.btnPrimary}`} onClick={onApprove} disabled={submitting || !!pointsError}>
+            <button className={`${forumStyles.btn} ${forumStyles.btnPrimary}`} onClick={handleApprove} disabled={submitting}>
                 {submitting ? '处理中…' : '批准'}
             </button>
         </div>

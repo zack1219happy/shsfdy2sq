@@ -25,18 +25,32 @@ test('Chromium：标题超长不截断、积分框可清空且非法输入不可
   const title=page.getByPlaceholder('帖子标题');
   await title.waitFor({timeout:25000});
   const body=page.locator('.cm-content').first();
-  await body.waitFor({timeout:25000});await body.fill('正文');
+  await body.waitFor({timeout:25000});
   const submit=page.getByRole('button',{name:'发布帖子'});
+  const editor=page.locator('[data-field-invalid]').first();
+  assert.equal(await title.getAttribute('aria-invalid'),'false');
+  assert.equal(await editor.getAttribute('data-field-invalid'),'false');
+  assert.equal(await page.locator('.field-validation-error').count(),0);
+  await title.click();
+  assert.equal(await title.getAttribute('aria-invalid'),'true');
+  assert.equal(await editor.getAttribute('data-field-invalid'),'false');
   const over='字'.repeat(101);await title.fill(over);
-  assert.equal(await title.inputValue(),over);assert.equal(await title.getAttribute('aria-invalid'),'true');assert.equal(await submit.isDisabled(),true);
-  await title.fill('');assert.equal(await title.inputValue(),'');assert.equal(await submit.isDisabled(),true);
-  await title.fill('合法标题');assert.equal(await title.getAttribute('aria-invalid'),'false');assert.equal(await submit.isEnabled(),true);
+  assert.equal(await title.inputValue(),over);assert.equal(await title.getAttribute('aria-invalid'),'true');
+  assert.equal(await submit.isEnabled(),true);
+  await submit.click();
+  assert.equal(await editor.getAttribute('data-field-invalid'),'true');
+  assert.ok(await page.getByText('请输入正文').isVisible());
+  await title.fill('合法标题');assert.equal(await title.getAttribute('aria-invalid'),'false');
+  await body.fill('正文');assert.equal(await editor.getAttribute('data-field-invalid'),'false');
+  assert.equal(await submit.isEnabled(),true);
   await page.goto(base+'/plaza/post/?slug=validation-test');
   await page.getByTitle('奖励积分',{exact:true}).click({timeout:25000});
   const amount=page.locator('input[inputmode="numeric"]');
-  const invalid=page.getByRole('button',{name:'请输入有效积分数量'});
+  const confirm=page.getByRole('button',{name:'确认奖励 30 分'});
+  assert.equal(await amount.getAttribute('aria-invalid'),'false');
+  assert.equal(await page.locator('.field-validation-error').count(),0);
   for(const raw of ['', '1000','1.5','-1','abc']){
-   await amount.fill(raw);assert.equal(await amount.inputValue(),raw);assert.equal(await amount.getAttribute('aria-invalid'),'true');assert.equal(await invalid.isDisabled(),true);
+   await amount.fill(raw);assert.equal(await amount.inputValue(),raw);assert.equal(await amount.getAttribute('aria-invalid'),'true');assert.equal(await confirm.isEnabled(),true);
   }
   await amount.fill('25');assert.equal(await amount.getAttribute('aria-invalid'),'false');assert.equal(await page.getByRole('button',{name:'确认奖励 25 分'}).isEnabled(),true);
  }finally{

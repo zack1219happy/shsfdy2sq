@@ -10,6 +10,7 @@
 import { useCallback, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import styles from '@/styles/emoji.module.css'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 export interface NameDialogOptions {
   title: string
@@ -88,6 +89,8 @@ export function EmojiDialogHost() {
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { touch, revealAll, isVisible } = useValidationVisibility(state)
+  const showNameError = isVisible('name')
 
   // 打开新弹窗时重置输入（渲染期同步派生，不在 effect 里 setState）
   const [prevState, setPrevState] = useState(state)
@@ -107,10 +110,12 @@ export function EmojiDialogHost() {
   if (!state) return null
 
   const invalid = checkNameError(value, state.taken ?? [])
-  const submitError = error || invalid
+  const submitError = error || (showNameError ? invalid : '')
 
   const onConfirm = async () => {
     if (busy) return
+    revealAll()
+    revealAll()
     const problem = checkNameError(value, state.taken ?? [])
     if (problem) { setError(problem); return }
     if (state.onSubmit) {
@@ -139,8 +144,8 @@ export function EmojiDialogHost() {
         <input
           className={`${styles.dialogInput} ${submitError ? styles.dialogInputInvalid : ''}`}
           value={value}
-          aria-invalid={!!submitError}
-          autoFocus
+          aria-invalid={showNameError && !!invalid}
+          onFocus={() => touch('name')}
           onChange={(e) => { setValue(e.target.value); setError('') }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void onConfirm() }
@@ -153,7 +158,7 @@ export function EmojiDialogHost() {
           <button
             type="button"
             className={styles.btnPrimary}
-            disabled={Boolean(submitError) || busy}
+            disabled={busy}
             onClick={() => void onConfirm()}
           >
             {state.confirmLabel ?? '确定'}

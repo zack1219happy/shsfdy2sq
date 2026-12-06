@@ -2,6 +2,7 @@
 
 import { integerError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
@@ -46,9 +47,14 @@ export default function WishForm({
     submitting: boolean
     onSubmit: () => void
 }) {
+    const { touch, revealAll, isVisible } = useValidationVisibility()
+    const showDescriptionError = isVisible('description')
+    const showExtraError = isVisible('extraMoney')
+    const showBudgetError = isVisible('budgetCap')
     const extraError = integerError(extraMoney,0,2147483647,false)
     const budgetError = integerError(budgetCap,0,2147483647,false)
     const formValid = description.trim().length > 0 && !extraError && !budgetError
+    const handleFormSubmit = () => { revealAll(); if (formValid) onSubmit() }
 
     return (
         <section className={styles.section}>
@@ -63,7 +69,7 @@ export default function WishForm({
                     <label className={styles.formLabel}>
                         想要的功能 <span className={styles.required}>*</span>
                     </label>
-                    <div data-field-invalid={!description.trim()} style={{
+                    <div data-field-invalid={showDescriptionError && !description.trim()} onFocusCapture={() => touch('description')} onClick={() => touch('description')} style={{
                         border: '1px solid var(--color-border)',
                         borderRadius: 'var(--border-radius)',
                         overflow: 'hidden',
@@ -77,7 +83,7 @@ export default function WishForm({
                     </div>
                 </div>
 
-                <FieldError error={description.trim() ? '' : '请输入功能描述'} />
+                <FieldError error={description.trim() ? '' : '请输入功能描述'} visible={showDescriptionError} />
                 {/* 联系方式 */}
                 <div className={styles.formGroup}>
                     <label className={styles.formLabel}>怎么联系你</label>
@@ -139,11 +145,12 @@ export default function WishForm({
                             inputMode="numeric"
                             placeholder="加越多排名越靠前"
                             value={extraMoney}
-                            {...invalidField(extraError)}
+                            {...invalidField(extraError, showExtraError)}
                             onChange={(e) => onExtraMoneyChange(e.target.value)}
+                            onFocus={() => touch('extraMoney')}
                         />
                     </div>
-                    <FieldError error={extraError} />
+                    <FieldError error={extraError} visible={showExtraError} />
                     <p className={styles.formHint}>填写后我会联系你确认收款，确认后才生效</p>
                 </div>
 
@@ -161,13 +168,14 @@ export default function WishForm({
                             inputMode="numeric"
                             placeholder="超出后先联系你确认，不填就不限"
                             value={budgetCap}
-                            {...invalidField(budgetError)}
+                            {...invalidField(budgetError, showBudgetError)}
                             onChange={(e) => onBudgetCapChange(e.target.value)}
+                            onFocus={() => touch('budgetCap')}
                         />
                     </div>
                 </div>
 
-                <FieldError error={budgetError} />
+                <FieldError error={budgetError} visible={showBudgetError} />
                 {/* 积分余额提示 */}
                 {session && (
                     <div style={{
@@ -192,8 +200,8 @@ export default function WishForm({
 
                 <button
                     className={styles.submitBtn}
-                    disabled={!formValid || submitting}
-                    onClick={onSubmit}
+                    disabled={submitting}
+                    onClick={handleFormSubmit}
                 >
                     {submitting ? (
                         <><FaIcon name="spinner" spin /> 提交中…</>

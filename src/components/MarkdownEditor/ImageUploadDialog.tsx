@@ -6,6 +6,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
@@ -237,7 +238,10 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
   /* ---- 确认插入 ---- */
 
   const altError = textError(altText,200,'图片描述',false,false)
+  const { touch, revealAll, isVisible } = useValidationVisibility()
+  const showAltError = isVisible('alt')
   const handleConfirm = () => {
+    revealAll()
     if (altError) return
     if (!effectiveUrl.trim()) {
       setError('请上传图片或输入图片链接')
@@ -339,9 +343,10 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
           placeholder="选填"
           value={altText}
           onChange={(e) => setAltText(e.target.value)}
-          {...invalidField(altError)}
+          {...invalidField(altError, showAltError)}
+          onFocus={() => touch('alt')}
         />
-        <FieldError error={altError} />
+        <FieldError error={altError} visible={showAltError} />
       </div>
 
       {/* 操作按钮 */}
@@ -356,7 +361,7 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
         <button
           className={`${styles.dialogBtn} ${styles.dialogBtnConfirm}`}
           onClick={handleConfirm}
-          disabled={!effectiveUrl.trim() || !!altError}
+          disabled={!effectiveUrl.trim()}
           type="button"
         >
           确定

@@ -12,6 +12,6 @@ export function integerError(value: string, min: number, max = 2147483647, requi
   if (number < min || number > max) return '请输入 ' + min + '–' + max + ' 之间的整数'
   return ''
 }
-export function invalidField(error: string) {
-  return { 'aria-invalid': Boolean(error), title: error || undefined }
+export function invalidField(error: string, visible: boolean) {
+  return { 'aria-invalid': visible && Boolean(error), title: visible && error ? error : undefined }
 }

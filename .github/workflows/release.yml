@@ -1,0 +1,94 @@
+name: Build and publish desktop release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}_${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            arch: x64
+            command: npx electron-builder --win portable --x64
+          - os: ubuntu-24.04
+            platform: linux
+            arch: x64
+            command: npx electron-builder --linux deb --x64
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
+            command: npx electron-builder --linux deb --arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static application
+        run: npm run export
+        env:
+          NEXT_PUBLIC_BASE_PATH: ''
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Prepare community application icon
+        run: node build_scripts/prepare-app-icon.js
+
+      - name: Package desktop application
+        run: ${{ matrix.command }}
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release/v1.1.0/上中二旦社区-1.1.0-${{ matrix.platform }}_${{ matrix.arch }}.*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish stable release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download desktop packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 上中二旦社区 1.1.0
+          body_path: docs/releases/1.1.0.md
+          files: release-assets/*
+          draft: false
+          prerelease: false
+          make_latest: true

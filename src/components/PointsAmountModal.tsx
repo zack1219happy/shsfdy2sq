@@ -2,6 +2,7 @@
 
 import { integerError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useState } from 'react'
 import type { ReactNode } from 'react'
@@ -41,6 +42,8 @@ export default function PointsAmountModal({
     const [draft, setDraft] = useState(String(initialAmount))
     const amount = Number(draft)
     const amountError = integerError(draft,1,maxAmount)
+    const { touch, revealAll, isVisible } = useValidationVisibility(open)
+    const showAmountError = isVisible('amount')
     const [custom, setCustom] = useState(false)
     const [submitting, setSubmitting] = useState(false)
     const [result, setResult] = useState<{ success: boolean; text: string } | null>(null)
@@ -60,6 +63,7 @@ export default function PointsAmountModal({
     if (!open) return null
 
     const handleSubmit = async () => {
+        revealAll()
         if (submitting || !!amountError) return
         setSubmitting(true)
         setResult(null)
@@ -117,19 +121,19 @@ export default function PointsAmountModal({
                             inputMode="numeric"
                             value={draft}
                             onChange={(e) => setDraft(e.target.value)}
-                            {...invalidField(amountError)}
-                            autoFocus={allowCustom}
+                            {...invalidField(amountError, showAmountError)}
+                            onFocus={() => touch('amount')}
                         />
-                        <FieldError error={amountError} />
+                        <FieldError error={amountError} visible={showAmountError} />
                     </div>
                 )}
 
                 <button
                     className={pointsStyles.awardSubmit}
                     onClick={handleSubmit}
-                    disabled={submitting || !!amountError}
+                    disabled={submitting}
                 >
-                    {submitting ? busyLabel : amountError ? '请输入有效积分数量' : confirmLabel(amount)}
+                    {submitting ? busyLabel : confirmLabel(amountError ? initialAmount : amount)}
                 </button>
                 {result && (
                     <div className={`${pointsStyles.awardResult} ${result.success ? pointsStyles.awardSuccess : pointsStyles.awardError}`}>

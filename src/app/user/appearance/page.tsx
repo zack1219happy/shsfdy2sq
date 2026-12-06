@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { tagStyle } from '@/lib/tag-style'
 
@@ -39,6 +40,8 @@ export default function AppearancePage() {
   // 自定义 tag 输入
   const [customTagText, setCustomTagText] = useState('')
   const [editingCustomTag, setEditingCustomTag] = useState(false)
+  const { touch: touchCustomTag, revealAll: revealCustomTagError, isVisible: isCustomTagErrorVisible } = useValidationVisibility(editingCustomTag)
+  const showCustomTagError = isCustomTagErrorVisible('customTag')
   const [tagBeforeEdit,setTagBeforeEdit] = useState(customTagText)
   const [customTagSaveError,setCustomTagSaveError] = useState('')
 
@@ -208,7 +211,9 @@ export default function AppearancePage() {
   const customTagError = textError(customTagText,5,'标签文字')
   const handleCustomTagSave = useCallback(async () => {
     const trimmed = customTagText.trim()
-    if (customTagError || saving) return
+    if (saving) return
+    revealCustomTagError()
+    if (customTagError) return
 
     // 替换旧自定义 tag 值
     const otherTags = currentTags.filter(t => t !== currentTags.find(ct => !ownedTags.some(ot => ot.value === ct) && !builtinTags.includes(ct)))
@@ -223,7 +228,7 @@ export default function AppearancePage() {
       else setEditingCustomTag(false)
     } catch { setCurrentTags(currentTags);setCustomTagSaveError('保存失败，请重试') }
     finally { setSaving(false) }
-  }, [customTagText, currentTags, ownedTags, tagColorMap, customGrayColor, builtinTags, customTagError, saving])
+  }, [customTagText, currentTags, ownedTags, tagColorMap, customGrayColor, builtinTags, customTagError, saving, revealCustomTagError])
 
   if (!session) return null
 
@@ -374,16 +379,16 @@ export default function AppearancePage() {
                   className={styles.appearanceCustomInlineInput}
                   type="text"
                   placeholder="输入文字(≤5字)"
-                  {...invalidField(customTagError)}
+                  {...invalidField(customTagError, showCustomTagError)}
                   value={customTagText}
-                  autoFocus
+                  onFocus={() => touchCustomTag('customTag')}
                   disabled={saving}
                   onChange={e => {setCustomTagText(e.target.value);setCustomTagSaveError('')}}
                   onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleCustomTagSave(); if(e.key==='Escape'&&!saving){setCustomTagText(tagBeforeEdit);setEditingCustomTag(false)} }}
                 />
-                <button type="button" onClick={handleCustomTagSave} disabled={saving || !!customTagError}>保存</button>
+                <button type="button" onClick={handleCustomTagSave} disabled={saving}>保存</button>
                 <button type="button" disabled={saving} onClick={()=>{setCustomTagText(tagBeforeEdit);setEditingCustomTag(false)}}>取消</button></div>
-                <FieldError error={customTagError || customTagSaveError} /></div>
+                <FieldError error={customTagError || customTagSaveError} visible={showCustomTagError || !!customTagSaveError} /></div>
               ) : (
                 <span
                   className={`${styles.appearanceTagItem} ${isCustomEquipped ? styles.appearanceTagItemActive : ''}`}

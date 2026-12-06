@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import type { ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
@@ -51,7 +52,19 @@ export default function NewPostFormShell({
 }) {
     const router = useRouter()
     const titleError = textError(title,100,'标题')
-    const valid = !titleError && !!content.trim() && canSubmit
+    const { touch, revealAll, isVisible } = useValidationVisibility()
+    const showTitleError = isVisible('title')
+    const showContentError = isVisible('content')
+    const handleSubmit = () => {
+        revealAll()
+        if (titleError || !content.trim()) return
+        onSubmit()
+    }
+    const handleForceSubmit = () => {
+        revealAll()
+        if (titleError || !content.trim()) return
+        onForceSubmit?.()
+    }
 
     return (
         <div className={styles.page}>
@@ -69,18 +82,18 @@ export default function NewPostFormShell({
                     placeholder={titlePlaceholder}
                     value={title}
                     onChange={(e) => onTitleChange(e.target.value)}
-                    {...invalidField(titleError)}
-                    autoFocus
+                    {...invalidField(titleError, showTitleError)}
+                    onFocus={() => touch('title')}
                 />
 
-                <FieldError error={titleError} />
+                <FieldError error={titleError} visible={showTitleError} />
                 {controls}
 
-                <div className={styles.editorWrapper} data-field-invalid={!content.trim()}>
+                <div className={styles.editorWrapper} data-field-invalid={showContentError && !content.trim()} onFocusCapture={() => touch('content')} onClick={() => touch('content')}>
                     <MarkdownEditor value={content} onChange={onContentChange} className={styles.editorNoBorder} noSanitizePreview={noSanitizePreview} />
                 </div>
 
-                <FieldError error={content.trim() ? '' : '请输入正文'} />
+                <FieldError error={content.trim() ? '' : '请输入正文'} visible={showContentError} />
                 {error && <p className={styles.error}>{error}</p>}
 
                 {/* 重复内容警告 */}
@@ -94,7 +107,7 @@ export default function NewPostFormShell({
                                 <button className={`${styles.btn} ${styles.btnOutline}`} onClick={onDismissDup}>
                                     不发布了
                                 </button>
-                                <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={onForceSubmit} disabled={submitting || !valid}>
+                                <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={handleForceSubmit} disabled={submitting || canSubmit === false}>
                                     确认发布
                                 </button>
                             </div>
@@ -108,8 +121,8 @@ export default function NewPostFormShell({
                     </button>
                     <button
                         className={`${styles.btn} ${styles.btnPrimary}`}
-                        onClick={onSubmit}
-                        disabled={submitting || !valid}
+                        onClick={handleSubmit}
+                        disabled={submitting || canSubmit === false}
                     >
                         {submitting ? (publishingLabel ?? '发布中…') : submitLabel}
                     </button>

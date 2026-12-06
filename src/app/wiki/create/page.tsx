@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -203,9 +204,13 @@ export default function WikiCreatePage() {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  const { touch, revealAll, isVisible } = useValidationVisibility()
+  const showPathError = isVisible('path')
+  const showTitleError = isVisible('title')
   const pathError = textError(pathInput,150,'页面路径') || (!/^[a-zA-Z0-9一-鿿_-]+(\/[a-zA-Z0-9一-鿿_-]+)*$/.test(slug) ? '页面路径格式不合法' : '')
   const titleError = textError(title,100,'标题')
   const handleSubmit = useCallback(async () => {
+    revealAll()
     if (pathError || titleError || submitting) return
     // slug 只允许字母数字中文连字符下划线斜杠
     if (!slug.match(/^[a-zA-Z0-9一-鿿_-]+(\/[a-zA-Z0-9一-鿿_-]+)*$/)) {
@@ -223,7 +228,7 @@ export default function WikiCreatePage() {
     } finally {
       setSubmitting(false)
     }
-  }, [slug, title, content, submitting, pathError, titleError])
+  }, [slug, title, content, submitting, pathError, titleError, revealAll])
 
   if (!session) {
     return (
@@ -335,12 +340,12 @@ export default function WikiCreatePage() {
               placeholder={'校园/花草/页面名'}
               value={pathInput}
               onChange={(e) => handlePathChange(e.target.value)}
-              {...invalidField(pathError)}
-              autoFocus
+              {...invalidField(pathError, showPathError)}
+              onFocus={() => touch('path')}
             />
           </div>
 
-          <FieldError error={pathError} />
+          <FieldError error={pathError} visible={showPathError} />
           {/* 翻译后 slug 预览 */}
           {pathInput.trim() && (
             <div className={styles.pathPreview}>
@@ -374,11 +379,12 @@ export default function WikiCreatePage() {
             placeholder="如：月季图鉴"
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
-            {...invalidField(titleError)}
+            {...invalidField(titleError, showTitleError)}
+            onFocus={() => touch('title')}
           />
         </div>
 
-        <FieldError error={titleError} />
+        <FieldError error={titleError} visible={showTitleError} />
         {/* 内容编辑器 */}
         <div className={forumStyles.editorWrapper}>
           <MarkdownEditor
@@ -394,7 +400,7 @@ export default function WikiCreatePage() {
           <button
             className={`${forumStyles.btn} ${forumStyles.btnPrimary}`}
             onClick={handleSubmit}
-            disabled={submitting || !!pathError || !!titleError}
+            disabled={submitting}
           >
             {submitting ? '提交中…' : '提交审核'}
           </button>

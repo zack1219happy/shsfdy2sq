@@ -1,6 +1,6 @@
 {
   "name": "shsfdy2sq",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "上中二旦社区 - 班级知识库",
   "main": "electron/main.js",
@@ -14,7 +14,9 @@
     "start": "next start",
     "lint": "eslint .",
     "test:e2e": "node node_modules/@playwright/test/cli.js test",
-    "build:exe": "npm run export && electron-builder --win"
+    "build:exe": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder --win portable --x64",
+    "build:linux": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder --linux deb",
+    "build:desktop": "npm run export && node build_scripts/prepare-app-icon.js && electron-builder"
   },
   "overrides": {
     "@letta-ai/letta-code": {
@@ -71,5 +73,6 @@
     "eslint-config-next": "^16.3.6",
     "sharp": "^0.35.4",
     "typescript": "^5.4.0"
-  }
+  },
+  "desktopName": "二旦社区"
 }

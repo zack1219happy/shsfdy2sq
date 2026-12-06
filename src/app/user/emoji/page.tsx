@@ -23,6 +23,7 @@ import {
 } from '@/lib/emoji/store'
 import { prepareEmojiFile, uploadEmojiImage } from '@/lib/emoji/upload'
 import { checkNameError } from '@/components/EmojiDialogHost'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 import styles from '@/styles/emoji.module.css'
 import type { EmojiItem, EmojiPack } from '@/lib/emoji/types'
 
@@ -53,6 +54,9 @@ export default function EmojiManagePage() {
     () => [...(lib?.emojis ?? []).map((e) => e.name), ...(lib?.packs ?? []).map((p) => p.name)],
     [lib],
   )
+  const { touch, revealAll, isVisible } = useValidationVisibility(mode)
+  const showPackNameError = isVisible('packName')
+  const packNameError = checkNameError(packName, takenNames)
   const ownPacks = useMemo(() => (lib?.packs ?? []).filter((p) => !p.subscribed), [lib])
   const subscribedPacks = useMemo(() => (lib?.packs ?? []).filter((p) => p.subscribed), [lib])
   const loose = useMemo(() => lib?.emojis ?? [], [lib])
@@ -66,6 +70,7 @@ export default function EmojiManagePage() {
   const packOptions = ownPacks
 
   const handleCreatePack = async () => {
+    revealAll()
     const problem = checkNameError(packName, takenNames)
     if (problem) { showWarningToast(problem); return }
     setBusy(true)
@@ -169,20 +174,21 @@ export default function EmojiManagePage() {
               className={`${styles.dialogInput} ${styles.search}`}
               placeholder="名字（≤20 字，不能带半角冒号括号花括号）"
               value={packName}
-              aria-invalid={!!checkNameError(packName,takenNames)}
+              aria-invalid={showPackNameError && !!packNameError}
+              onFocus={() => touch('packName')}
               onChange={(e) => setPackName(e.target.value)}
             />
             <button
               type="button"
               className={styles.btnPrimary}
-              disabled={busy || Boolean(checkNameError(packName, takenNames))}
+              disabled={busy}
               onClick={() => void handleCreatePack()}
             >
               创建
             </button>
           </div>
-          {checkNameError(packName, takenNames) && (
-            <p className={styles.dialogError}>{checkNameError(packName, takenNames)}</p>
+          {showPackNameError && packNameError && (
+            <p className={styles.dialogError}>{packNameError}</p>
           )}
         </div>
       )}
@@ -419,10 +425,12 @@ function UploadPanel({ takenNames, packs, onDone }: {
   const [dragOver, setDragOver] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const { touch, revealAll, isVisible, reset } = useValidationVisibility()
+  const showNameError = isVisible('name')
   const [prepared, setPrepared] = useState<{ url: string; hash: string; size: number; ext: string } | null>(null)
 
   const nameError = checkNameError(name, takenNames)
-  const blocked = Boolean(nameError) || !prepared || busy
+  const blocked = !prepared || busy
 
   const handleFile = useCallback(async (file: File) => {
     setError('')
@@ -437,6 +445,7 @@ function UploadPanel({ takenNames, packs, onDone }: {
   }, [])
 
   const submit = async () => {
+    revealAll()
     if (!prepared) return
     const problem = checkNameError(name, takenNames)
     if (problem) { setError(problem); return }
@@ -446,6 +455,7 @@ function UploadPanel({ takenNames, packs, onDone }: {
       showWarningToast('表情已加入')
       setName('')
       setPrepared(null)
+      reset()
       await onDone()
     } catch (e) {
       setError((e as Error).message || '保存失败')
@@ -500,13 +510,14 @@ function UploadPanel({ takenNames, packs, onDone }: {
       <label className={styles.dialogLabel} htmlFor="emoji-name-input">表情名字</label>
       <input
         id="emoji-name-input"
-        className={`${styles.dialogInput} ${nameError ? styles.dialogInputInvalid : ''}`}
+        className={`${styles.dialogInput} ${showNameError && nameError ? styles.dialogInputInvalid : ''}`}
         value={name}
-        aria-invalid={!!nameError}
+        aria-invalid={showNameError && !!nameError}
+        onFocus={() => touch('name')}
         placeholder="≤20 字，不能带半角冒号、括号、花括号"
         onChange={(e) => { setName(e.target.value); setError('') }}
       />
-      {nameError && <p className={styles.dialogError}>{nameError}</p>}
+      {showNameError && nameError && <p className={styles.dialogError}>{nameError}</p>}
 
       {packs.length > 0 && (
         <>

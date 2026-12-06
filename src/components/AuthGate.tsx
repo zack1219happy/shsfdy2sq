@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
@@ -152,11 +153,15 @@ function LoginScreen({
   const [bannedUntil, setBannedUntil] = useState<string | null>(initialBannedUntil)
   const [banDismissed, setBanDismissed] = useState(false)
 
+  const { touch, revealAll, isVisible } = useValidationVisibility()
   const nameError = textError(name,20,'姓名或用户名')
+  const showNameError = isVisible('name')
+  const showCredentialError = isVisible('credential')
   const credentialError = credential.trim() ? '' : '请输入密码或学号'
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault()
+      revealAll()
       if (loading || nameError || credentialError) return
       setMessage(null)
       setBanDismissed(false)
@@ -185,7 +190,7 @@ function LoginScreen({
         }
       }
     },
-    [name, credential, onSuccess, loading, nameError, credentialError],
+    [name, credential, onSuccess, loading, nameError, credentialError, revealAll],
   )
 
   const untilStr = bannedUntil
@@ -218,10 +223,10 @@ function LoginScreen({
               placeholder="真实姓名或用户名"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              autoFocus
-              {...invalidField(nameError)}
+              {...invalidField(nameError, showNameError)}
+              onFocus={() => touch('name')}
             />
-            <FieldError error={nameError} />
+            <FieldError error={nameError} visible={showNameError} />
           </div>
 
           <div className={styles.field}>
@@ -232,9 +237,10 @@ function LoginScreen({
               placeholder="未设密码则填 8 位学号，已设密码则填密码"
               value={credential}
               onChange={(e) => setCredential(e.target.value)}
-              {...invalidField(credentialError)}
+              {...invalidField(credentialError, showCredentialError)}
+              onFocus={() => touch('credential')}
             />
-            <FieldError error={credentialError} />
+            <FieldError error={credentialError} visible={showCredentialError} />
           </div>
 
           {message && (
@@ -243,7 +249,7 @@ function LoginScreen({
             </div>
           )}
 
-          <button className={styles.submitBtn} type="submit" disabled={loading || !!nameError || !!credentialError}>
+          <button className={styles.submitBtn} type="submit" disabled={loading}>
             {loading ? '登录中…' : '登 录'}
           </button>
         </form>

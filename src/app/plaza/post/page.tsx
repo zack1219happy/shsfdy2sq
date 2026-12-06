@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -60,6 +61,9 @@ export default function PlazaArticlePage() {
     const [session, setSession] = useState<UserSession | null>(null)
     const [myVote, setMyVote] = useState<'up' | 'down' | null>(null)
     const [editing, setEditing] = useState(false)
+    const { touch: touchEdit, revealAll: revealEditErrors, isVisible: isEditErrorVisible } = useValidationVisibility(editing)
+    const showTitleError = isEditErrorVisible('title')
+    const showContentError = isEditErrorVisible('content')
     const [editTitle, setEditTitle] = useState('')
     const [editContent, setEditContent] = useState('')
     const [editIsPublic, setEditIsPublic] = useState(true)
@@ -243,7 +247,9 @@ export default function PlazaArticlePage() {
 
     const titleError = textError(editTitle,100,'标题')
     const submitEdit = async () => {
-        if (!article || titleError || !editContent.trim() || submitting) return
+        if (!article || submitting) return
+        revealEditErrors()
+        if (titleError || !editContent.trim()) return
         setSubmitting(true)
         try {
             await updatePlazaArticle(
@@ -333,9 +339,9 @@ export default function PlazaArticlePage() {
                             type="text"
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
-                            {...invalidField(titleError)}
-                            autoFocus
-                        /><FieldError error={titleError} /></div>
+                            {...invalidField(titleError, showTitleError)}
+                            onFocus={() => touchEdit('title')}
+                        /><FieldError error={titleError} visible={showTitleError} /></div>
                     ) : (
                         <h1 className={pd.detailTitle}>
                             <span dangerouslySetInnerHTML={{ __html: renderMarkdown(article.title) }} />
@@ -431,7 +437,7 @@ export default function PlazaArticlePage() {
                                 padded
                             />
 
-                            <div className={styles.editorWrapper} style={{ minHeight: '300px' }}>
+                            <div className={styles.editorWrapper} style={{ minHeight: '300px' }} data-field-invalid={showContentError && !editContent.trim()} onFocusCapture={() => touchEdit('content')} onClick={() => touchEdit('content')}>
                                 <MarkdownEditor value={editContent} onChange={setEditContent} className={styles.editorNoBorder} noSanitizePreview={editHasJs} />
                             </div>
                             <div className={styles.formActions}>
@@ -441,7 +447,7 @@ export default function PlazaArticlePage() {
                                 <button
                                     className={`${styles.btn} ${styles.btnPrimary}`}
                                     onClick={submitEdit}
-                                    disabled={submitting || !!titleError || !editContent.trim()}
+                                    disabled={submitting}
                                 >
                                     {submitting ? '保存中…' : '保存'}
                                 </button>

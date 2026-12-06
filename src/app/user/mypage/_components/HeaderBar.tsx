@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useCallback, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -23,6 +24,8 @@ export function HeaderBar({
 }) {
     const [motto, setMotto] = useState(profile.motto)
     const [editingMotto, setEditingMotto] = useState(false)
+    const { touch: touchMotto, revealAll: revealMottoError, isVisible: isMottoErrorVisible } = useValidationVisibility(editingMotto)
+    const showMottoError = isMottoErrorVisible('motto')
     const [savingMotto,setSavingMotto] = useState(false)
     const [saveError,setSaveError] = useState('')
     const [mottoDraft, setMottoDraft] = useState(profile.motto)
@@ -41,12 +44,13 @@ export function HeaderBar({
         setMottoDraft(motto)
         setSaveError('')
         setEditingMotto(true)
-        requestAnimationFrame(() => inputRef.current?.focus())
     }, [motto])
 
     const mottoError = textError(mottoDraft,60,'座右铭',false)
     const handleSaveMotto = useCallback(async () => {
-        if (mottoError || savingMotto) return
+        if (savingMotto) return
+        revealMottoError()
+        if (mottoError) return
         setSavingMotto(true)
         setSaveError('')
         try {
@@ -58,7 +62,7 @@ export function HeaderBar({
         } catch(e) {
             setSaveError((e as {message?:string})?.message || '保存失败')
         } finally {setSavingMotto(false)}
-    }, [mottoDraft,mottoError,savingMotto])
+    }, [mottoDraft,mottoError,savingMotto,revealMottoError])
 
     const handleCancelMotto = useCallback(() => {
         setMottoDraft(motto)
@@ -86,7 +90,8 @@ export function HeaderBar({
                                 <div className="validated-field"><input
                                     ref={inputRef}
                                     className={styles.mottoInput}
-                                    type="text" {...invalidField(mottoError)}
+                                    type="text" {...invalidField(mottoError, showMottoError)}
+                                    onFocus={() => touchMotto('motto')}
                                     value={mottoDraft}
                                     onChange={e => {setMottoDraft(e.target.value);setSaveError('')}}
                                     onKeyDown={e => {
@@ -95,8 +100,8 @@ export function HeaderBar({
                                     }}
                                     placeholder="写一句座右铭…"
                                     disabled={savingMotto}
-                                /><FieldError error={mottoError || saveError} /></div>
-                                <button className={styles.mottoEditAction} onClick={handleSaveMotto} disabled={!!mottoError || savingMotto} title="保存">
+                                /><FieldError error={mottoError || saveError} visible={showMottoError || !!saveError} /></div>
+                                <button className={styles.mottoEditAction} onClick={handleSaveMotto} disabled={savingMotto} title="保存">
                                     <FaIcon name="check" />
                                 </button>
                                 <button className={styles.mottoEditAction} onClick={handleCancelMotto} disabled={savingMotto} title="取消">

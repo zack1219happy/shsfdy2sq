@@ -2,6 +2,7 @@
 
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
+import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useState } from 'react'
@@ -30,6 +31,9 @@ export default function AgreementEditPage() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { touch, revealAll, isVisible } = useValidationVisibility()
+  const showTitleError = isVisible('title')
+  const showContentError = isVisible('content')
 
   const isAdmin = session && isAdminRole(session.role)
 
@@ -64,6 +68,7 @@ export default function AgreementEditPage() {
   }, [slug, isAdmin])
 
   const handleSave = useCallback(async () => {
+    revealAll()
     if (!slug || textError(title,100,'标题') || !content.trim() || submitting) return
     setSubmitting(true)
     setError(null)
@@ -76,7 +81,7 @@ export default function AgreementEditPage() {
     } finally {
       setSubmitting(false)
     }
-  }, [slug, title, content, submitting, router])
+  }, [slug, title, content, submitting, router, revealAll])
 
   if (!session) {
     return (
@@ -126,12 +131,12 @@ export default function AgreementEditPage() {
           <button
             className={`${forumStyles.btn} ${forumStyles.btnPrimary}`}
             onClick={handleSave}
-            disabled={submitting || !!textError(title,100,'标题') || !content.trim()}
+            disabled={submitting}
           >
             {submitting ? '保存中…' : '保存'}
           </button>
         </div>
-        <FieldError error={content.trim() ? '' : '请输入正文'} />
+        <FieldError error={content.trim() ? '' : '请输入正文'} visible={showContentError} />
       </div>
 
       {error && <div className={styles.editError}>❌ {error}</div>}
@@ -143,11 +148,11 @@ export default function AgreementEditPage() {
           placeholder="页面标题"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          {...invalidField(textError(title,100,'标题'))}
-          autoFocus
+          {...invalidField(textError(title,100,'标题'), showTitleError)}
+          onFocus={() => touch('title')}
         />
-        <FieldError error={textError(title,100,'标题')} />
-        <div className={forumStyles.editorWrapper} data-field-invalid={!content.trim()}>
+        <FieldError error={textError(title,100,'标题')} visible={showTitleError} />
+        <div className={forumStyles.editorWrapper} data-field-invalid={showContentError && !content.trim()} onFocusCapture={() => touch('content')} onClick={() => touch('content')}>
           <MarkdownEditor value={content} onChange={setContent} className={forumStyles.editorNoBorder} contextUserId={null} />
         </div>
       </div>
