@@ -49,8 +49,19 @@ export async function getMyFileSlot(): Promise<FileSlot | null> {
   return ((data ?? []) as FileSlot[])[0] ?? null
 }
 
+async function gatewayError(error: unknown, fallback: string): Promise<Error> {
+  if (error && typeof error === 'object' && 'context' in error && error.context instanceof Response) {
+    try {
+      const body = await error.context.clone().json()
+      if (typeof body?.error === 'string') return new Error(body.error)
+    } catch { /* fall back to transport error */ }
+  }
+  return new Error(error instanceof Error ? error.message : fallback)
+}
+
 export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
   if (!getSession()) throw new Error('请先登录')
+  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('当前离线，无法上传文件')
   if (file.size < 1) throw new Error('文件不能为空')
   if (file.size > MAX_FILE_SIZE) {
     throw new Error(`文件超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB 限制（当前 ${formatBytes(file.size)}）`)
@@ -67,7 +78,7 @@ export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
     },
   )
   if (prepareError || !prepared) {
-    throw new Error(prepareError?.message || '准备上传失败')
+    throw await gatewayError(prepareError, '准备上传失败')
   }
 
   const { error: uploadError } = await supabase.storage
@@ -88,7 +99,7 @@ export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
     },
   )
   if (finalizeError || !finalized) {
-    throw new Error(finalizeError?.message || '完成文件登记失败')
+    throw await gatewayError(finalizeError, '完成文件登记失败')
   }
   return finalized
 }
