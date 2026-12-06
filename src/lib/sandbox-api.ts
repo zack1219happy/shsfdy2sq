@@ -2,7 +2,7 @@
 import { getSession } from './auth'
 import { supabase } from './supabase'
 import { getPinyinInitials, loadPinyinInitialsFromDB } from './pinyin-init-db'
-import { getOfflineState, loadOffline } from './offline'
+import { getOfflineState, loadOffline, isOfflineConnection } from './offline'
 import { getPersonRegistry } from './person-registry-source'
 import type { PlazaUserInfo } from '@/types/plaza'
 
@@ -20,7 +20,7 @@ export async function callSandboxApi(articleId:string, method:unknown, args:unkn
   if(method==='getUserInfo') {
     if(args.length)fail('INVALID_ARGUMENT','参数错误')
     // Account credentials and student ID never enter author-controlled scripts.
-    if(navigator.onLine) await loadPinyinInitialsFromDB()
+    if(!isOfflineConnection()) await loadPinyinInitialsFromDB()
     await loadOffline()
     const current=getSession()
     if(!current || current.userId!==expectedUserId)fail('UNAUTHORIZED','登录状态已改变')
@@ -32,7 +32,7 @@ export async function callSandboxApi(articleId:string, method:unknown, args:unkn
     return info
   }
   const write=method==='sendPoints'||method==='storage.setItem'
-  if(!navigator.onLine)fail('OFFLINE',write?'当前离线，不能写入云端':'当前离线，此接口需要联网')
+  if(isOfflineConnection())fail('OFFLINE',write?'当前离线，不能写入云端':'当前离线，此接口需要联网')
   switch(method){
     case 'sendPoints': {
       const [amount,cap,floor,once=false]=args

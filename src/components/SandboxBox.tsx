@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getSession } from '@/lib/auth'
 import { buildSandboxDocument, SANDBOX_MAX_HEIGHT, SANDBOX_MIN_HEIGHT, SANDBOX_STORAGE_LIMIT } from '@/lib/sandbox-document'
 import { callSandboxApi, SandboxApiError } from '@/lib/sandbox-api'
-import { cachedResource, loadOffline } from '@/lib/offline'
+import { cachedResource, loadOffline, isOfflineConnection } from '@/lib/offline'
 import FaIcon from '@/components/FaIcon'
 import { faDownload } from '@fortawesome/free-solid-svg-icons'
 import { codeActionsHtml, downloadCode } from '@/lib/code-block'
@@ -26,7 +26,7 @@ function readStorage(key: string): [string,string][] {
 }
 
 function resolveSandboxImages(content: string) {
-  if(navigator.onLine)return content
+  if(!isOfflineConnection())return content
   // Only replace literal image sources, never rewrite arbitrary JS strings.
   return content.replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])(https:\/\/[^"']+)\2/gi,(match,pre,quote,url)=>{
     const entry=cachedResource(url)

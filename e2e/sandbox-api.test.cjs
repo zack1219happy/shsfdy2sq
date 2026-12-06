@@ -7,7 +7,7 @@ const ts=require('typescript');
 const code=ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/sandbox-api.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function setup(online){
  const exports={},calls=[],navigator={onLine:online};
- vm.runInNewContext(code,{exports,navigator,require:name=>name==='./auth'?{getSession:()=>({userId:'reader',username:'test',name:'测试姓名',studentId:'private'})}:name==='./pinyin-init-db'?{getPinyinInitials:()=>'',loadPinyinInitialsFromDB:async()=>{}}:name==='./offline'?{loadOffline:async()=>{},getOfflineState:()=>({snapshot:{pinyinInitials:[{name:'测试姓名',initials:'csxm'}]}})}:name==='./person-registry-source'?{getPersonRegistry:()=>({students:[],teachers:[]})}:name==='./supabase'?{supabase:{rpc:async(name,params)=>{calls.push({name,params});return {data:true,error:null}}}}:require(name)});
+ vm.runInNewContext(code,{exports,navigator,require:name=>name==='./auth'?{getSession:()=>({userId:'reader',username:'test',name:'测试姓名',studentId:'private'})}:name==='./pinyin-init-db'?{getPinyinInitials:()=>'',loadPinyinInitialsFromDB:async()=>{}}:name==='./offline'?{isOfflineConnection:()=>!navigator.onLine,loadOffline:async()=>{},getOfflineState:()=>({snapshot:{pinyinInitials:[{name:'测试姓名',initials:'csxm'}]}})}:name==='./person-registry-source'?{getPersonRegistry:()=>({students:[],teachers:[]})}:name==='./supabase'?{supabase:{rpc:async(name,params)=>{calls.push({name,params});return {data:true,error:null}}}}:require(name)});
  return {api:exports.callSandboxApi,calls,navigator};
 }
 test('沙箱离线积分及云端存储写入均返回 OFFLINE，零网络调用',async()=>{

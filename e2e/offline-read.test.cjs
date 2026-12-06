@@ -60,3 +60,16 @@ test('集锦卡片、展开、详情、前后篇和搜索',async()=>{
     assert.equal(rows.length,2)
   }finally{snapshot.articles.pop();delete snapshot.collections}
 })
+
+test('presentation uses only local allowlisted RPCs even when browser reports online',async()=>{
+ let networkCalls=0;
+ const {exports:api}=start(true,async()=>{networkCalls++;return new Response('network')});
+ api.setOfflinePresentation(true);
+ assert.equal((await (await request(api,'get_wiki_page',{p_slug:'page'})).json())[0].slug,'page');
+ for(const name of ['add_comment','get_notifications_page','get_offline_public_snapshot_v2'])assert.equal((await request(api,name)).status,503);
+ assert.equal((await api.offlineFetch('https://example.test/auth/v1/user')).status,503);
+ assert.equal(networkCalls,0);
+ api.setOfflinePresentation(false);
+ assert.equal(await (await request(api,'get_wiki_page')).text(),'network');
+ assert.equal(networkCalls,1);
+});

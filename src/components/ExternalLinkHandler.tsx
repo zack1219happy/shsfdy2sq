@@ -33,7 +33,7 @@ export default function ExternalLinkHandler({ children }: { children: React.Reac
       if (!a) return
 
       const href = a.getAttribute('href')
-      if (!href) return
+      if (!href || a.hasAttribute('download') || href.startsWith('blob:')) return
 
       // 跳过 JavaScript 链接、锚点、邮件链接等
       if (

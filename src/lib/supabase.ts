@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL } from './constants'
-import { offlineFetch, offlineBridge } from './offline'
+import { offlineFetch, offlineBridge, isOfflineConnection } from './offline'
 
 const supabaseUrl = SUPABASE_URL
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -22,7 +22,7 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
 let localTransport: typeof supabase | undefined
 const onlineRpc = supabase.rpc.bind(supabase)
 supabase.rpc = ((...args: Parameters<typeof supabase.rpc>) => {
-  if (offlineBridge() && !navigator.onLine) {
+  if (offlineBridge() && isOfflineConnection()) {
     localTransport ??= createClient(supabaseUrl, supabaseKey, {
       accessToken: async () => null,
       global: { fetch: offlineFetch },

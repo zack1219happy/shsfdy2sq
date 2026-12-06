@@ -1,5 +1,7 @@
 'use client'
 
+import { isOfflineConnection } from '@/lib/offline'
+
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
 import { SHANGHAI_TIME_ZONE, SUPABASE_URL } from '@/lib/constants'
@@ -61,7 +63,7 @@ async function gatewayError(error: unknown, fallback: string): Promise<Error> {
 
 export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
   if (!getSession()) throw new Error('请先登录')
-  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('当前离线，无法上传文件')
+  if (typeof navigator !== 'undefined' && isOfflineConnection()) throw new Error('当前离线，无法上传文件')
   if (file.size < 1) throw new Error('文件不能为空')
   if (file.size > MAX_FILE_SIZE) {
     throw new Error(`文件超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB 限制（当前 ${formatBytes(file.size)}）`)
@@ -97,7 +99,7 @@ export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
   // retry registration, not replace the object with a second upload.
   let result = await supabase.functions.invoke<FinalizeResponse>('file-gateway', { body })
   const context = result.error && 'context' in result.error ? result.error.context : undefined
-  if ((!result.data || result.error) && navigator.onLine &&
+  if ((!result.data || result.error) && !isOfflineConnection() &&
       (!(context instanceof Response) || context.status >= 500)) {
     result = await supabase.functions.invoke<FinalizeResponse>('file-gateway', { body })
   }

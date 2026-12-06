@@ -17,8 +17,8 @@ import {
 import { supabase } from '@/lib/supabase'
 import styles from '@/styles/auth.module.css'
 import { UserColorProvider } from '@/lib/user-colors'
-import { BASE_PATH, SHANGHAI_TIME_ZONE } from '@/lib/constants'
-import { loadOffline, syncOffline, offlineBridge, getOfflineState } from '@/lib/offline'
+import { BASE_PATH, SHANGHAI_TIME_ZONE, SUPABASE_URL } from '@/lib/constants'
+import { loadOffline, syncOffline, offlineBridge, getOfflineState, setOfflinePresentation, isOfflinePresentation } from '@/lib/offline'
 import { useBrowserNotifications } from '@/lib/useBrowserNotifications'
 
 /* ==============================================================
@@ -40,14 +40,26 @@ export default function AuthGate({ children }: Props) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
   const [session, setSession] = useState<UserSession | null>(null)
   const [authChecked, setAuthChecked] = useState(false)
+  const [presentation, setPresentation] = useState(false)
+  const [canPresent, setCanPresent] = useState(false)
   const [bannedUntil, setBannedUntil] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
+    const showCached = () => {
+      const state = getOfflineState()
+      if (!active || !offlineBridge() || !state.enabled || !state.snapshot) return false
+      setOfflinePresentation(true)
+      setPresentation(true)
+      setSession(null)
+      return true
+    }
     const syncSession = (event: Event) => {
       const until = (event as CustomEvent<{ bannedUntil?: string }>).detail?.bannedUntil
       if (until) setBannedUntil(until)
-      setSession(getSession())
+      const next = getSession()
+      if (!next && !navigator.onLine && showCached()) return
+      setSession(next)
     }
     const syncStorage = (event: StorageEvent) => {
       if (event.key === SESSION_KEY || event.key === null) setSession(getSession())
@@ -58,16 +70,49 @@ export default function AuthGate({ children }: Props) {
     // 只有 SDK 明确登出时才清理；初始化和临时错误不等于退登。
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
+        if (isOfflinePresentation()) return
         clearStoredSession()
+        if (!navigator.onLine && showCached()) return
         setSession(null)
       }
     })
 
     const restore = async () => {
-      try { await tryRestoreSessionFromAuth() }
+      try {
+        if (offlineBridge()) {
+          await loadOffline()
+          if (!active) return
+          const cached = getOfflineState()
+          const available = cached.enabled && !!cached.snapshot
+          setCanPresent(available)
+          if (available && sessionStorage.getItem('community-force-presentation-once')) {
+            sessionStorage.removeItem('community-force-presentation-once')
+            if (showCached()) return
+          }
+          if (available && !sessionStorage.getItem('community-skip-offline-once')) {
+            // A disconnected desktop may still have a working local network,
+            // so navigator.onLine alone does not establish backend availability.
+            if (!navigator.onLine) {
+              if (!getSession() && showCached()) return
+            } else {
+              try {
+                const response = await fetch(new URL('/auth/v1/health', SUPABASE_URL), {
+                  headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! },
+                  cache: 'no-store', signal: AbortSignal.timeout(2500),
+                })
+                if (!response.ok) throw new Error('社区服务暂不可用')
+              } catch {
+                if (showCached()) return
+              }
+            }
+          }
+          sessionStorage.removeItem('community-skip-offline-once')
+        }
+        await tryRestoreSessionFromAuth()
+      }
       finally {
         if (active) {
-          setSession(getSession())
+          if (!isOfflinePresentation()) setSession(getSession())
           setAuthChecked(true)
         }
       }
@@ -98,7 +143,14 @@ export default function AuthGate({ children }: Props) {
   useEffect(() => {
     if (!userId) return
     const check = async (force = false) => {
-      if (!getSession()) { setSession(null); return }
+      if (!getSession()) {
+        if (!navigator.onLine && offlineBridge() && getOfflineState().enabled && getOfflineState().snapshot) {
+          setOfflinePresentation(true)
+          setPresentation(true)
+        }
+        setSession(null)
+        return
+      }
       await tryRestoreSessionFromAuth(force)
       setSession(getSession())
     }
@@ -126,10 +178,21 @@ export default function AuthGate({ children }: Props) {
   useBrowserNotifications(session?.userId ?? null)
 
   if (!mounted || !authChecked) return <div className={styles.startup} role="status">正在连接社区…</div>
-  if (!session) return <LoginScreen key={bannedUntil ?? "login"} initialBannedUntil={bannedUntil} onSuccess={handleLoginSuccess} />
+  if (!session && !presentation) return <LoginScreen key={bannedUntil ?? "login"} initialBannedUntil={bannedUntil} onSuccess={handleLoginSuccess} onPresent={canPresent ? () => {
+    setOfflinePresentation(true)
+    setPresentation(true)
+  } : undefined} />
 
   return (
     <UserColorProvider>
+      {presentation && <div className={styles.presentationBanner} role="status">
+        <span>离线展示 · 仅查看已同步内容，无需登录</span>
+        <button type="button" onClick={() => {
+          sessionStorage.setItem('community-skip-offline-once', '1')
+          setOfflinePresentation(false)
+          window.location.reload()
+        }}>返回联网模式</button>
+      </div>}
       {children}
     </UserColorProvider>
   )
@@ -142,9 +205,11 @@ export default function AuthGate({ children }: Props) {
 function LoginScreen({
   onSuccess,
   initialBannedUntil,
+  onPresent,
 }: {
   onSuccess: (session: UserSession) => void
   initialBannedUntil: string | null
+  onPresent?: () => void
 }) {
   const [name, setName] = useState('')
   const [credential, setCredential] = useState('')
@@ -254,6 +319,7 @@ function LoginScreen({
           </button>
         </form>
 
+        {onPresent && <button type="button" className={styles.presentationButton} onClick={onPresent}>无需登录，查看离线资料</button>}
         <p className={styles.pwdNotice}>
           如果你在 2026/7/9 及以前修改过密码，密码可能已被重置为 8 位学号
         </p>

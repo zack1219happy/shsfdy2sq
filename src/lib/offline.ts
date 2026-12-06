@@ -15,6 +15,12 @@ export function offlineBridge(): Bridge | undefined {
   const b = (window as unknown as { electronAPI?: Bridge }).electronAPI
   return b?.offlineRead ? b : undefined
 }
+// A presentation session is not an authenticated session. It can only read
+// the common-public snapshot already saved on this desktop.
+let presentationMode = false
+export function isOfflinePresentation() { return presentationMode }
+export function setOfflinePresentation(enabled: boolean) { presentationMode = enabled }
+export function isOfflineConnection() { return presentationMode || (typeof navigator !== 'undefined' && !navigator.onLine) }
 export type OfflineState = Stored & { syncing: boolean; error: string; loaded: boolean; resources:ResourceStatus; stage:'idle'|'text'|'resources'; processed:number; failures:number; resourceErrors:{kind:string;label:string;message:string}[] }
 let state: OfflineState = { enabled: false, snapshot: null, syncing: false, error: '', loaded: false, resources:emptyResources(),stage:'idle',processed:0,failures:0,resourceErrors:[] }
 const listeners = new Set<() => void>()
@@ -46,7 +52,7 @@ export async function syncOffline() {
   await loadOffline()
   if (running) return running
   const b = offlineBridge()
-  if (!b || !state.enabled || !navigator.onLine) return
+  if (!b || !state.enabled || isOfflineConnection()) return
   update({ syncing: true, error: '',stage:'text',processed:0,failures:0,resourceErrors:[] })
   running = (async () => {
     try {
@@ -84,7 +90,7 @@ export async function syncOffline() {
       const remaining=items.filter(r=>!saved.has(r.url))
       let cursor=0
       await Promise.all(Array.from({length:Math.min(4,remaining.length)},async()=>{
-        while(cursor<remaining.length && state.enabled && navigator.onLine) {
+        while(cursor<remaining.length && state.enabled && !isOfflineConnection()) {
           const item=remaining[cursor++]
           try {
             let entry:ResourceEntry
@@ -196,7 +202,8 @@ export async function offlineFetch(input: RequestInfo | URL, init?: RequestInit)
   if (!b) return fetch(input, init)
   const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
   const name = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url.pathname)?.[1]
-  if (!name || name.startsWith('get_offline_public_snapshot')) return fetch(input, init)
+  const offlineError = () => new Response(JSON.stringify({ message: '当前离线，此功能需要联网', code: 'OFFLINE', details: null, hint: null }), { status: 503, headers: {'content-type':'application/json'} })
+  if (!name || name.startsWith('get_offline_public_snapshot')) return presentationMode ? offlineError() : fetch(input, init)
   const fallback = async () => {
     await loadOffline()
     if (!state.enabled || !state.snapshot) return undefined
@@ -212,10 +219,9 @@ export async function offlineFetch(input: RequestInfo | URL, init?: RequestInit)
     }
     return new Response(JSON.stringify(body), { status: 200, headers: {'content-type':'application/json'} })
   }
-  if (!navigator.onLine) {
+  if (isOfflineConnection()) {
     const cached = await fallback()
-    if (cached) return cached
-    return new Response(JSON.stringify({ message: '当前离线，此功能需要联网', code: 'OFFLINE', details: null, hint: null }), { status: 503, headers: {'content-type':'application/json'} })
+    return cached ?? offlineError()
   }
   try { return await fetch(input, init) }
   catch (error) {

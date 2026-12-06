@@ -18,7 +18,7 @@ interface DecorationIndex {
   byUsername: Map<string, string>
 }
 
-// ---- 模块级预拉取 — 一导入（应用启动）就开始请求 ----
+// ---- 认证/离线展示初始化完成后，共享一次装饰数据请求 ----
 let _fetchPromise: Promise<DecorationIndex | null> | null = null
 
 async function fetchDecorations(): Promise<DecorationIndex | null> {
@@ -48,9 +48,6 @@ async function fetchDecorations(): Promise<DecorationIndex | null> {
   }, () => null)
   return _fetchPromise
 }
-
-// 立即启动（不 await），首次渲染时请求已经发出去了
-fetchDecorations()
 
 // ---- Context ----
 interface DecorationContextValue {

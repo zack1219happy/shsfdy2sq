@@ -1,5 +1,5 @@
 'use client'
-import { cachedResource, loadOffline, offlineBridge, subscribeOffline } from './offline'
+import { cachedResource, loadOffline, offlineBridge, subscribeOffline, isOfflineConnection } from './offline'
 
 /** Keep original remote URLs in markup; only replace the displayed image when offline
  * or after a failed remote load. Never replace data URLs or local app assets. */
@@ -12,7 +12,7 @@ export function installOfflineResourceDisplay() {
     const remote=prior && current===prior.local ? prior.remote : current
     if(!remote)return
     const entry=cachedResource(remote)
-    const useLocal=!!entry && (!navigator.onLine || failed || (prior?.remote===remote && prior.failed))
+    const useLocal=!!entry && (isOfflineConnection() || failed || (prior?.remote===remote && prior.failed))
     if(useLocal && entry) {
       const local=entry.href
       originals.set(img,{remote,local,failed:failed||!!(prior?.remote===remote && prior.failed)})
@@ -57,7 +57,7 @@ export function installOfflineResourceDisplay() {
 }
 
 export function downloadCachedAttachment(url:string):boolean {
-  if(navigator.onLine)return false
+  if(!isOfflineConnection())return false
   const entry=cachedResource(url,'attachment')
   if(!entry)return false
   const a=document.createElement('a')

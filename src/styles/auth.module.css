@@ -779,3 +779,27 @@
 }
 
 .startup { min-height: 100vh; display: grid; place-items: center; padding: 24px; color: var(--color-text-muted); font-size: .9rem; }
+
+.presentationBanner {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  padding: .4rem .9rem;
+  color: var(--color-text-secondary);
+  background: var(--color-attr-bg);
+  border-bottom: 1px solid var(--color-border);
+  font-size: .85rem;
+}
+.presentationBanner button, .presentationButton {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-primary);
+  border-radius: var(--border-radius);
+  padding: .35rem .7rem;
+  cursor: pointer;
+}
+.presentationButton { width: 100%; margin-top: .75rem; padding: .6rem; }

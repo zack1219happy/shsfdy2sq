@@ -4,7 +4,7 @@
 import { AUTH_STORAGE_PREFIX, supabase } from "./supabase";
 import { isAuthSessionMissingError, type AuthError } from "@supabase/supabase-js";
 import { SHANGHAI_TIME_ZONE } from "./constants";
-import { offlineBridge } from "./offline";
+import { offlineBridge, isOfflinePresentation, isOfflineConnection } from "./offline";
 
 export const SESSION_KEY = "wiki_session";
 export const SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -29,7 +29,7 @@ export interface UserSession {
 }
 
 export function getSession(): UserSession | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined" || isOfflinePresentation()) return null;
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
@@ -316,9 +316,9 @@ export async function login(
 
 /** 所有页面共享同一次检查，并在五分钟内复用最近成功的结果。 */
 export function tryRestoreSessionFromAuth(force = false): Promise<void> {
-  if (typeof window === 'undefined') return Promise.resolve();
+  if (typeof window === 'undefined' || isOfflinePresentation()) return Promise.resolve();
   const previous = getSession();
-  if (previous && !navigator.onLine && offlineBridge()) return Promise.resolve();
+  if (previous && isOfflineConnection() && offlineBridge()) return Promise.resolve();
   const rawSession = localStorage.getItem(SESSION_KEY);
   const revision = sessionRevision;
   const stillCurrent = () => revision === sessionRevision && localStorage.getItem(SESSION_KEY) === rawSession;

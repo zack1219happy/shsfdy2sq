@@ -8,7 +8,6 @@ import { NavigationHistory } from '@/components/NavigationHistory'
 import ImageModal from '@/components/ImageModal'
 import { EmojiDialogHost } from '@/components/EmojiDialogHost'
 import ToastProvider from '@/components/ToastProvider'
-import { UserColorProvider } from '@/lib/user-colors'
 import ExternalLinkHandler from '@/components/ExternalLinkHandler'
 import { config } from '@fortawesome/fontawesome-svg-core'
 import '@fortawesome/fontawesome-svg-core/styles.css'
@@ -39,15 +38,11 @@ export default async function RootLayout({
       <body>
         <ToastProvider>
           <ExternalLinkHandler>
+          <AuthGate>
           <Sidebar />
-          <UserColorProvider>
-            <FilePad />
-          </UserColorProvider>
-
+          <FilePad />
           <ImageModal />
           <EmojiDialogHost />
-
-          <AuthGate>
           <NavigationHistory />
           <div
             className="content-area"
