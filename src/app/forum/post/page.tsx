@@ -147,7 +147,7 @@ export default function ForumPostPage() {
         setEditTitle(post.title)
         setEditContent(post.content)
         setEditExcludedIds(post.excluded_visibility ?? [])
-        setEditAgentVisible(post.agent_visible ?? true)
+        setEditAgentVisible(true)
         setEditing(true)
     }
 
