@@ -37,7 +37,7 @@ function insideLiteralRegion(doc: string, pos: number): boolean {
 
 /* ---------- 用户名候选 ---------- */
 
-type UserRow = { username: string; name: string }
+type UserRow = { id: string; username: string; name: string }
 
 let userCache: UserRow[] | null = null
 let initialsCache: Map<string, string> | null = null
@@ -92,19 +92,18 @@ const mentionSource: CompletionSource = async (cx): Promise<CompletionResult | n
   const seen = new Set<string>()
   const options: Completion[] = []
   for (const u of users) {
-    if (!u.username || seen.has(u.username)) continue
-    seen.add(u.username)
+    if (!u.id || !u.username || seen.has(u.id)) continue
+    seen.add(u.id)
     options.push({
-      // 一行一个：只显示用户名
+      // 候选列表显示用户名，正文实际写入不可变 UUID。
       label: u.username,
-      apply: u.username + ' ',
+      apply: u.id.toLowerCase() + ' ',
       type: 'user',
     })
   }
   if (options.length === 0) return null
-  // The source matches usernames, pinyin initials, and student numbers, while
-  // the visible label is always the username. Let the source keep its own
-  // result set instead of having CodeMirror filter it by the username label.
+  // The source matches usernames, pinyin initials, and student numbers.
+  // Labels stay human-readable; inserted values are stable UUIDs.
   return { from: cx.pos - query.length, options, filter: false }
 }
 

@@ -1,5 +1,9 @@
 import './_env'
 import { test, expect } from '@playwright/test'
+import MarkdownIt from 'markdown-it'
+import texmath from 'markdown-it-texmath'
+import katex from 'katex'
+import { mentionPlugin } from '../src/lib/md-plugins/mention'
 import { resolveEmoji } from '../src/lib/emoji/resolve'
 import { extractExistingMentions } from '../src/lib/md-plugins/mention'
 import { checkNameError } from '../src/components/EmojiDialogHost'
@@ -62,25 +66,42 @@ test.describe('表情解析 — 按内容作者身份，同名各解各的', () 
   })
 })
 
-test.describe('@ 提及解析 — 与数据库端同一套规则', () => {
-  const known = new Set(['Irade-tqy', 'cxy'])
+test.describe('@ 提及解析 — 使用不可变 UUID', () => {
+  const cxy = '22222222-2222-4222-8222-222222222222'
+  const irade = '11111111-1111-4111-8111-111111111111'
+  const known = new Set([cxy, irade])
 
-  test('用户名白名单决定渲染与否', () => {
-    expect(extractExistingMentions('你好 @cxy 和 @nobody', known)).toEqual(['cxy'])
+  test('只识别已知 UUID，用户名文本不再作为身份引用', () => {
+    expect(extractExistingMentions('你好 @' + cxy + ' 和 @33333333-3333-4333-8333-333333333333', known)).toEqual([cxy])
+    expect(extractExistingMentions('你好 @cxy', known)).toEqual([])
   })
 
-  test('邮箱、代码里的 @ 不算提及', () => {
-    expect(extractExistingMentions('联系 a@cxy.com 别 @', known)).toEqual([])
-    expect(extractExistingMentions('`行内 @cxy` 和 @cxy', known)).toEqual(['cxy'])
-    expect(extractExistingMentions('```js\nconst a = "@cxy"\n```\n@cxy', known)).toEqual(['cxy'])
+  test('邮箱、代码、公式、链接和 URL 中的 @ 不算提及', () => {
+    expect(extractExistingMentions('联系 a@' + cxy + '.com 别 @', known)).toEqual([])
+    expect(extractExistingMentions('`行内 @' + cxy + '` 和 @' + cxy, known)).toEqual([cxy])
+    expect(extractExistingMentions('```js\nconst a = "@' + cxy + '"\n```\n@' + cxy, known)).toEqual([cxy])
+    expect(extractExistingMentions('公式 $@' + cxy + '$ 和 [@' + cxy + '](https://example.com/@' + cxy + ')，https://example.com/@' + cxy, known)).toEqual([])
   })
 
   test('同一条内容里重复 @ 只算一次，且按出现顺序', () => {
-    expect(extractExistingMentions('@cxy 再 @cxy，还有 @Irade-tqy', known)).toEqual(['cxy', 'Irade-tqy'])
+    expect(extractExistingMentions('@' + cxy + ' 再 @' + cxy + '，还有 @' + irade, known)).toEqual([cxy, irade])
+  })
+
+  test('Markdown 渲染只把普通文本中的 UUID 变成可点击提及', () => {
+    const md = new MarkdownIt({ html: true })
+    md.use(texmath, { engine: katex, delimiters: 'dollars' })
+    mentionPlugin(md, (id) => known.has(id))
+    const html = md.render(
+      '正文 @' + cxy +
+      '，代码 `@' + cxy + '`，链接 [@' + cxy + '](https://example.com/@' + cxy + ')' +
+      '，公式 $@' + cxy + '$，URL https://example.com/@' + cxy +
+      '，HTML <a href="https://example.com">@' + cxy + '</a>',
+    )
+    expect((html.match(/class="md-mention"/g) ?? []).length).toBe(1)
   })
 
   test('标识符中间的 @ 不算', () => {
-    expect(extractExistingMentions('user@cxy', known)).toEqual([])
+    expect(extractExistingMentions('user@' + cxy, known)).toEqual([])
   })
 })
 

@@ -6,7 +6,7 @@ import { calloutPlugin, personPlugin, rawHtmlBlockPlugin, sandboxBlockPlugin, lu
 import type { PersonRegistry } from './people'
 import { createEmojiResolver } from './emoji/resolve'
 import { getLibrarySync } from './emoji/store'
-import { isKnownUser } from './mention/store'
+import { isKnownUserId } from './mention/store'
 import { BASE_PATH } from './constants'
 
 export interface Heading {
@@ -31,7 +31,7 @@ export interface MarkdownOptions {
    * null / 不传（wiki、公告等无主内容）则完全不解析表情语法。
    */
   emojiContextUserId?: string | null
-  /** 渲染 @ 提及（默认启用，但仅在用户名白名单已就绪时生效） */
+  /** 渲染 @ 提及（默认启用，但仅在用户 ID 白名单已就绪时生效） */
   mention?: boolean
 }
 
@@ -49,7 +49,7 @@ export function createMarkdownRenderer(extensions: MarkdownExtensions = {}) {
   /**
    * 创建 markdown-it 实例：按需启用插件，相同选项复用缓存。
    *
-   * 表情 / 提及插件读取的是运行时缓存（表情库、用户名白名单），
+   * 表情 / 提及插件读取的是运行时缓存（表情库、用户 ID 白名单），
    * 所以实例本身与数据快照无关，可以放心复用。
    */
   function createMarkdown(options?: MarkdownOptions): MarkdownIt {
@@ -104,7 +104,7 @@ export function createMarkdownRenderer(extensions: MarkdownExtensions = {}) {
         resolveEmojiFor(opts.emojiContextUserId!, name, pack))
     }
     if (opts.mention !== false) {
-      mentionPlugin(md, isKnownUser)
+      mentionPlugin(md, isKnownUserId)
     }
 
     mdCache.set(key, md)

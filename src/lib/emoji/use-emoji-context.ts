@@ -1,5 +1,5 @@
 /* ============================================
-   内容上下文 Hook — 表情库 + 用户名白名单
+   内容上下文 Hook — 表情库 + 用户 ID 白名单
    --------------------------------------------
    两个数据都是异步的，渲染是同步的：
    加载完成后 bump 版本号，驱动调用方重新渲染。
@@ -16,7 +16,7 @@ import {
 import type { EmojiLibrary } from '@/lib/emoji/types'
 
 /**
- * 内容上下文版本号：表情库或用户名白名单有变化就会变，
+ * 内容上下文版本号：表情库或用户 ID 白名单有变化就会变，
  * 适合直接放进 useMemo 依赖里。
  */
 export function useContentContextVersion(): number {
@@ -31,7 +31,7 @@ export function useEmojiLibrary(userId?: string | null): EmojiLibrary | null {
   const version = useContentContextVersion()
 
   useEffect(() => {
-    // 提及渲染用的用户名白名单在这里一起预热
+    // 提及渲染用的用户 ID 白名单在这里一起预热
     loadMentionUsers().catch(() => undefined)
   }, [])
 

@@ -4,10 +4,7 @@ import { createPortal } from 'react-dom'
 import { useLayoutEffect, useState, type ReactNode, type RefObject } from 'react'
 import { UserName } from './UserName'
 
-/**
- * Markdown is rendered as HTML, so mention nodes need a small client-side
- * bridge before they can use the shared UserName component.
- */
+/** Markdown UUID 提及节点桥接到共享 UserName 组件。 */
 export function useMentionHydration(
   containerRef: RefObject<HTMLElement | null>,
   contentKey: string,
@@ -23,14 +20,8 @@ export function useMentionHydration(
 
     const targets: HTMLElement[] = []
     for (const wrapper of Array.from(container.querySelectorAll<HTMLElement>('.md-mention'))) {
-      // Normalize both the current empty placeholder and the previous anchor
-      // renderer before mounting UserName into the wrapper.
-      const legacyMention = wrapper.dataset.mention
-        ? wrapper
-        : wrapper.querySelector<HTMLElement>('[data-mention]')
-      const username = legacyMention?.dataset.mention
-      if (!username) continue
-      wrapper.dataset.mention = username
+      const id = wrapper.dataset.mentionId
+      if (!id) continue
       wrapper.replaceChildren()
       targets.push(wrapper)
     }
@@ -38,15 +29,15 @@ export function useMentionHydration(
   }, [containerRef, contentKey])
 
   return nodes.map((node, index) => {
-    const username = node.dataset.mention
-    if (!username) return null
+    const id = node.dataset.mentionId
+    if (!id) return null
     return createPortal(
       <>
         <span aria-hidden="true">@</span>
-        <UserName username={username} />
+        <UserName username={id} userId={id} />
       </>,
       node,
-      `${contentKey}-${index}-${username}`,
+      `${contentKey}-${index}-${id}`,
     )
   })
 }
