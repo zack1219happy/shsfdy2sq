@@ -4,6 +4,7 @@
 import { AUTH_STORAGE_PREFIX, supabase } from "./supabase";
 import { isAuthSessionMissingError, type AuthError } from "@supabase/supabase-js";
 import { SHANGHAI_TIME_ZONE } from "./constants";
+import { offlineBridge } from "./offline";
 
 export const SESSION_KEY = "wiki_session";
 export const SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -317,6 +318,7 @@ export async function login(
 export function tryRestoreSessionFromAuth(force = false): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
   const previous = getSession();
+  if (previous && !navigator.onLine && offlineBridge()) return Promise.resolve();
   const rawSession = localStorage.getItem(SESSION_KEY);
   const revision = sessionRevision;
   const stillCurrent = () => revision === sessionRevision && localStorage.getItem(SESSION_KEY) === rawSession;

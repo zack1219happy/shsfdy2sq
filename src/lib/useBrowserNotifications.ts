@@ -4,11 +4,25 @@ import { useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { BASE_PATH } from '@/lib/constants'
 import { fetchNotifications } from '@/lib/api/notifications'
-import { formatNotificationSummary } from '@/lib/notification-text'
+import { formatNotificationSummary, getNotificationTarget, getModerationNotificationHref, isModerationNotificationType } from '@/lib/notification-text'
 
 /**
  * 通知类型 → 通知标题映射
  */
+type DesktopBridge = { isElectron: boolean; showNotification?: (payload: { title: string; body: string; href: string }) => Promise<boolean> }
+export function desktopBridge() {
+  return typeof window === 'undefined' ? undefined : (window as Window & { electronAPI?: DesktopBridge }).electronAPI
+}
+function notificationHref(n: Awaited<ReturnType<typeof fetchNotifications>>[number]): string {
+  if (isModerationNotificationType(n.type)) return getModerationNotificationHref(n.type, n.page, BASE_PATH, Date.now()) || `${BASE_PATH}/notice`
+  const target = getNotificationTarget(n.page)
+  const key = encodeURIComponent(target?.key || n.page || '')
+  const comment = n.comment_id ? `&comment=${encodeURIComponent(n.comment_id)}` : ''
+  const routes = { forum: `/forum/post?id=${key}`, plaza: `/plaza/post?slug=${key}`, wish: `/wishes/post?id=${key}`, user: `/user/mypage?user=${key}`, wiki: `/wiki/page?slug=${key}`, dm: `/dm?conv=${key}`, agreement: `/agreement/${key}`, emoji: '/user/emoji' }
+  if (n.type === 'tag_review_result') return `${BASE_PATH}/user/shop`
+  if (n.page?.startsWith('benben/')) return `${BASE_PATH}/?benben=${encodeURIComponent(n.page.slice(7))}`
+  return `${BASE_PATH}${target ? routes[target.kind] + (['forum','plaza','wish','user','wiki'].includes(target.kind) ? comment : '') : '/notice'}`
+}
 const TITLES: Record<string, string> = {
   comment_reply: '💬 评论回复',
   page_owner: '📄 页面评论',
@@ -34,7 +48,7 @@ function titleForType(type: string): string {
 export function useBrowserNotifications(userId: string | null) {
   useEffect(() => {
     if (!userId) return
-    if (!('Notification' in window)) return
+    if (!desktopBridge()?.showNotification && !('Notification' in window)) return
 
     /* ── 普通通知（评论回复、论坛动态等） ── */
     const notifChannel = supabase
@@ -54,13 +68,14 @@ export function useBrowserNotifications(userId: string | null) {
             excerpt: string | null
           }
           window.dispatchEvent(new CustomEvent('new-notification'))
-          if (!document.hidden) return
+          if (!desktopBridge()?.showNotification && !document.hidden) return
           void fetchNotifications()
             .then((items) => {
               const current = items.find((item) => item.id === n.id)
               showNotif(
                 titleForType(n.type),
                 current ? formatNotificationSummary(current) : (n.excerpt || '您有一条新通知'),
+                current ? notificationHref(current) : `${BASE_PATH}/notice`,
               )
             })
             .catch(() => showNotif(titleForType(n.type), n.excerpt || '您有一条新通知'))
@@ -82,14 +97,15 @@ export function useBrowserNotifications(userId: string | null) {
         (payload) => {
           const msg = payload.new as {
             sender_id: string
+            conversation_id: string
             content: string
           }
           // 跳过自己发出的消息
           if (msg.sender_id === userId) return
 
           window.dispatchEvent(new CustomEvent('new-dm'))
-          if (!document.hidden) return
-          showNotif('✉️ 新私信', (msg.content || '').slice(0, 100) || '您有一条新私信')
+          if (!desktopBridge()?.showNotification && !document.hidden) return
+          showNotif('✉️ 新私信', (msg.content || '').slice(0, 100) || '您有一条新私信', `${BASE_PATH}/dm?conv=${encodeURIComponent(msg.conversation_id)}`)
         },
       )
       .subscribe()
@@ -101,7 +117,12 @@ export function useBrowserNotifications(userId: string | null) {
   }, [userId])
 }
 
-function showNotif(title: string, body: string) {
+function showNotif(title: string, body: string, href = `${BASE_PATH}/notice`) {
+  const desktop = desktopBridge()
+  if (desktop?.showNotification) {
+    void desktop.showNotification({ title, body, href }).catch(console.error)
+    return
+  }
   // 权限检查
   if (Notification.permission !== 'granted') {
     if (Notification.permission === 'default') {
@@ -131,7 +152,7 @@ function showNotif(title: string, body: string) {
  * 必须由用户手势触发（如点击铃铛按钮），否则大部分浏览器会静默拒绝。
  */
 export function requestNotificationPermission(): void {
-  if (!('Notification' in window)) return
+  if (desktopBridge()?.showNotification || !('Notification' in window)) return
   if (Notification.permission === 'default') {
     Notification.requestPermission()
   }

@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import type { ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -47,6 +50,8 @@ export default function NewPostFormShell({
     publishingLabel?: string
 }) {
     const router = useRouter()
+    const titleError = textError(title,100,'标题')
+    const valid = !titleError && !!content.trim() && canSubmit
 
     return (
         <div className={styles.page}>
@@ -64,16 +69,18 @@ export default function NewPostFormShell({
                     placeholder={titlePlaceholder}
                     value={title}
                     onChange={(e) => onTitleChange(e.target.value)}
-                    maxLength={100}
+                    {...invalidField(titleError)}
                     autoFocus
                 />
 
+                <FieldError error={titleError} />
                 {controls}
 
-                <div className={styles.editorWrapper}>
+                <div className={styles.editorWrapper} data-field-invalid={!content.trim()}>
                     <MarkdownEditor value={content} onChange={onContentChange} className={styles.editorNoBorder} noSanitizePreview={noSanitizePreview} />
                 </div>
 
+                <FieldError error={content.trim() ? '' : '请输入正文'} />
                 {error && <p className={styles.error}>{error}</p>}
 
                 {/* 重复内容警告 */}
@@ -87,7 +94,7 @@ export default function NewPostFormShell({
                                 <button className={`${styles.btn} ${styles.btnOutline}`} onClick={onDismissDup}>
                                     不发布了
                                 </button>
-                                <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={onForceSubmit}>
+                                <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={onForceSubmit} disabled={submitting || !valid}>
                                     确认发布
                                 </button>
                             </div>
@@ -102,7 +109,7 @@ export default function NewPostFormShell({
                     <button
                         className={`${styles.btn} ${styles.btnPrimary}`}
                         onClick={onSubmit}
-                        disabled={submitting || !title.trim() || !content.trim() || !canSubmit}
+                        disabled={submitting || !valid}
                     >
                         {submitting ? (publishingLabel ?? '发布中…') : submitLabel}
                     </button>

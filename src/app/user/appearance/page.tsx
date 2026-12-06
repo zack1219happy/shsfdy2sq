@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { tagStyle } from '@/lib/tag-style'
 
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
@@ -174,7 +177,7 @@ export default function AppearancePage() {
   const handleCustomTagToggle = useCallback(async () => {
     if (saving) return
     const trimmed = customTagText.trim()
-    if (!trimmed) { setEditingCustomTag(true); return }
+    if (!trimmed) { setTagBeforeEdit(customTagText); setCustomTagSaveError(''); setEditingCustomTag(true); return }
 
     setSaving(true)
     let newTags: string[]
@@ -193,28 +196,34 @@ export default function AppearancePage() {
   }, [saving, customTagText, currentTags, tagColorMap, customGrayColor])
 
   // 自定义 tag — 双击编辑
+  const [tagBeforeEdit,setTagBeforeEdit] = useState(customTagText)
+  const [customTagSaveError,setCustomTagSaveError] = useState('')
   const handleCustomTagStartEdit = useCallback(() => {
+    setTagBeforeEdit(customTagText)
+    setCustomTagSaveError('')
     setEditingCustomTag(true)
-  }, [])
+  }, [customTagText])
 
-  // 自定义 tag — 编辑器失焦 / Enter 时保存
+  // 自定义 tag — 显式确认后保存
+  const customTagError = textError(customTagText,5,'标签文字')
   const handleCustomTagSave = useCallback(async () => {
     const trimmed = customTagText.trim()
-    setEditingCustomTag(false)
-    if (!trimmed || trimmed.length > 5) return
+    if (customTagError || saving) return
 
     // 替换旧自定义 tag 值
     const otherTags = currentTags.filter(t => t !== currentTags.find(ct => !ownedTags.some(ot => ot.value === ct) && !builtinTags.includes(ct)))
     const newTags = otherTags.includes(trimmed) ? otherTags : [...otherTags, trimmed]
-    if (newTags.length > 3) return
+    if (newTags.length > 3) {setCustomTagSaveError('最多装备 3 个标签，请先卸下一个');return}
+    setCustomTagSaveError('')
     setSaving(true)
     setCurrentTags(newTags)
     try {
       const r = await equipTags(toTagData(newTags, tagColorMap, customGrayColor))
-      if (!r.success) setCurrentTags(currentTags)
-    } catch { setCurrentTags(currentTags) }
+      if (!r.success) {setCurrentTags(currentTags);setCustomTagSaveError(r.message || '保存失败')}
+      else setEditingCustomTag(false)
+    } catch { setCurrentTags(currentTags);setCustomTagSaveError('保存失败，请重试') }
     finally { setSaving(false) }
-  }, [customTagText, currentTags, ownedTags, tagColorMap, customGrayColor, builtinTags])
+  }, [customTagText, currentTags, ownedTags, tagColorMap, customGrayColor, builtinTags, customTagError, saving])
 
   if (!session) return null
 
@@ -361,17 +370,20 @@ export default function AppearancePage() {
             {/* 自定义 tag（单击切换，双击编辑文字） */}
             {customTagPurchase && (
               editingCustomTag ? (
-                <input
+                <div className="validated-field"><div className="inline-validation-actions"><input
                   className={styles.appearanceCustomInlineInput}
                   type="text"
                   placeholder="输入文字(≤5字)"
-                  maxLength={5}
+                  {...invalidField(customTagError)}
                   value={customTagText}
                   autoFocus
-                  onChange={e => setCustomTagText(e.target.value)}
-                  onBlur={handleCustomTagSave}
-                  onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                  disabled={saving}
+                  onChange={e => {setCustomTagText(e.target.value);setCustomTagSaveError('')}}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void handleCustomTagSave(); if(e.key==='Escape'&&!saving){setCustomTagText(tagBeforeEdit);setEditingCustomTag(false)} }}
                 />
+                <button type="button" onClick={handleCustomTagSave} disabled={saving || !!customTagError}>保存</button>
+                <button type="button" disabled={saving} onClick={()=>{setCustomTagText(tagBeforeEdit);setEditingCustomTag(false)}}>取消</button></div>
+                <FieldError error={customTagError || customTagSaveError} /></div>
               ) : (
                 <span
                   className={`${styles.appearanceTagItem} ${isCustomEquipped ? styles.appearanceTagItemActive : ''}`}

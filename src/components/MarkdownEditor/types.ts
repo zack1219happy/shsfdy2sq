@@ -124,7 +124,7 @@ export interface EditorProps {
   assetsMap?: Record<string, string>
   /** 按 Ctrl+Enter 时触发（用于私信等场景的快捷发送） */
   onSubmit?: () => void
-  /** 预览时跳过 DOMPurify 净化（用于已启用 JS 的文章） */
+  /** 预览时允许隔离沙箱运行（用于已启用 JS 的文章） */
   noSanitizePreview?: boolean
   /**
    * 表情身份。默认用当前登录者（写自己的内容）。

@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useCallback, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -20,6 +23,8 @@ export function HeaderBar({
 }) {
     const [motto, setMotto] = useState(profile.motto)
     const [editingMotto, setEditingMotto] = useState(false)
+    const [savingMotto,setSavingMotto] = useState(false)
+    const [saveError,setSaveError] = useState('')
     const [mottoDraft, setMottoDraft] = useState(profile.motto)
     const [prevMotto, setPrevMotto] = useState(profile.motto)
     const inputRef = useRef<HTMLInputElement>(null)
@@ -34,18 +39,26 @@ export function HeaderBar({
 
     const handleStartEdit = useCallback(() => {
         setMottoDraft(motto)
+        setSaveError('')
         setEditingMotto(true)
         requestAnimationFrame(() => inputRef.current?.focus())
     }, [motto])
 
+    const mottoError = textError(mottoDraft,60,'座右铭',false)
     const handleSaveMotto = useCallback(async () => {
-        const trimmed = mottoDraft.trim()
-        if (trimmed) {
+        if (mottoError || savingMotto) return
+        setSavingMotto(true)
+        setSaveError('')
+        try {
+            const trimmed=mottoDraft.trim()
+            const {error}=await supabase.rpc('update_motto',{p_motto:trimmed})
+            if(error) throw error
             setMotto(trimmed)
-            await supabase.rpc('update_motto', { p_motto: trimmed })
-        }
-        setEditingMotto(false)
-    }, [mottoDraft])
+            setEditingMotto(false)
+        } catch(e) {
+            setSaveError((e as {message?:string})?.message || '保存失败')
+        } finally {setSavingMotto(false)}
+    }, [mottoDraft,mottoError,savingMotto])
 
     const handleCancelMotto = useCallback(() => {
         setMottoDraft(motto)
@@ -70,23 +83,23 @@ export function HeaderBar({
                         {editingMotto ? (
                             <div className={styles.mottoEditArea}>
                                 <span className={styles.initials} style={{ background: badgeColor }}>{initials}</span>
-                                <input
+                                <div className="validated-field"><input
                                     ref={inputRef}
                                     className={styles.mottoInput}
-                                    type="text" maxLength={60}
+                                    type="text" {...invalidField(mottoError)}
                                     value={mottoDraft}
-                                    onChange={e => setMottoDraft(e.target.value)}
-                                    onBlur={handleSaveMotto}
+                                    onChange={e => {setMottoDraft(e.target.value);setSaveError('')}}
                                     onKeyDown={e => {
-                                        if (e.key === 'Enter') handleSaveMotto()
+                                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleSaveMotto()
                                         if (e.key === 'Escape') handleCancelMotto()
                                     }}
                                     placeholder="写一句座右铭…"
-                                />
-                                <button className={styles.mottoEditAction} onClick={handleSaveMotto} title="保存">
+                                    disabled={savingMotto}
+                                /><FieldError error={mottoError || saveError} /></div>
+                                <button className={styles.mottoEditAction} onClick={handleSaveMotto} disabled={!!mottoError || savingMotto} title="保存">
                                     <FaIcon name="check" />
                                 </button>
-                                <button className={styles.mottoEditAction} onClick={handleCancelMotto} title="取消">
+                                <button className={styles.mottoEditAction} onClick={handleCancelMotto} disabled={savingMotto} title="取消">
                                     <FaIcon name="times" />
                                 </button>
                             </div>

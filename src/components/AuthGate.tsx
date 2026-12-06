@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   getSession,
@@ -14,6 +17,7 @@ import { supabase } from '@/lib/supabase'
 import styles from '@/styles/auth.module.css'
 import { UserColorProvider } from '@/lib/user-colors'
 import { BASE_PATH, SHANGHAI_TIME_ZONE } from '@/lib/constants'
+import { loadOffline, syncOffline, offlineBridge, getOfflineState } from '@/lib/offline'
 import { useBrowserNotifications } from '@/lib/useBrowserNotifications'
 
 /* ==============================================================
@@ -79,6 +83,18 @@ export default function AuthGate({ children }: Props) {
   // 五分钟检查一次；重新联网或回到前台时按最近成功检查时间补查。
   const userId = session?.userId
   useEffect(() => {
+    if (!userId || !offlineBridge()) return
+    const refresh = async () => {
+      await loadOffline()
+      const s = getOfflineState()
+      if (s.enabled && (!s.snapshot || !s.snapshot.emojiLibraries || !s.snapshot.wikiAssets || Date.now() - Date.parse(s.snapshot.syncedAt) > 5 * 60 * 1000)) await syncOffline()
+    }
+    void refresh()
+    const timer = window.setInterval(refresh, 5 * 60 * 1000)
+    window.addEventListener('online', refresh)
+    return () => { window.clearInterval(timer); window.removeEventListener('online', refresh) }
+  }, [userId])
+  useEffect(() => {
     if (!userId) return
     const check = async (force = false) => {
       if (!getSession()) { setSession(null); return }
@@ -136,9 +152,12 @@ function LoginScreen({
   const [bannedUntil, setBannedUntil] = useState<string | null>(initialBannedUntil)
   const [banDismissed, setBanDismissed] = useState(false)
 
+  const nameError = textError(name,20,'姓名或用户名')
+  const credentialError = credential.trim() ? '' : '请输入密码或学号'
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
       e.preventDefault()
+      if (loading || nameError || credentialError) return
       setMessage(null)
       setBanDismissed(false)
 
@@ -166,7 +185,7 @@ function LoginScreen({
         }
       }
     },
-    [name, credential, onSuccess],
+    [name, credential, onSuccess, loading, nameError, credentialError],
   )
 
   const untilStr = bannedUntil
@@ -200,8 +219,9 @@ function LoginScreen({
               value={name}
               onChange={(e) => setName(e.target.value)}
               autoFocus
-              maxLength={20}
+              {...invalidField(nameError)}
             />
+            <FieldError error={nameError} />
           </div>
 
           <div className={styles.field}>
@@ -212,7 +232,9 @@ function LoginScreen({
               placeholder="未设密码则填 8 位学号，已设密码则填密码"
               value={credential}
               onChange={(e) => setCredential(e.target.value)}
+              {...invalidField(credentialError)}
             />
+            <FieldError error={credentialError} />
           </div>
 
           {message && (
@@ -221,7 +243,7 @@ function LoginScreen({
             </div>
           )}
 
-          <button className={styles.submitBtn} type="submit" disabled={loading}>
+          <button className={styles.submitBtn} type="submit" disabled={loading || !!nameError || !!credentialError}>
             {loading ? '登录中…' : '登 录'}
           </button>
         </form>

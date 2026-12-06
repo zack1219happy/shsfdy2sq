@@ -1,0 +1,232 @@
+'use client'
+
+import { canonicalResourceUrl, attachmentToken, isProjectResource, collectResources, downloadResource, emptyResources, type ResourceSpec, type ResourceEntry, type ResourceStatus } from './offline-resources'
+
+// This store contains only the server's common-public snapshot. No general RPC caching.
+type Row = Record<string, any>
+export const offlineSections = ['users','profiles','posts','articles','wiki','wishes','comments','categories','tags'] as const
+export type Snapshot = { version: 1; syncedAt: string } & Record<typeof offlineSections[number], Row[]> & { emojiLibraries?:Row[]; wikiAssets?:Row[]; fileStatuses?:Row[]; collections?:Row[]; pinyinInitials?:Row[] }
+type Stored = { enabled: boolean; snapshot: Snapshot | null }
+type Bridge = { offlineRead(): Promise<Stored>; offlineEnable(value: boolean): Promise<Stored>; offlineSave(value: Snapshot): Promise<Stored>; offlineAssetsRead():Promise<ResourceStatus>; offlineAssetsPlan(value:{items:ResourceSpec[];skipped:number}):Promise<ResourceStatus>; offlineAssetDownload(item:ResourceSpec):Promise<ResourceEntry>; offlineAssetSave(item:ResourceSpec & {mime:string},bytes:Uint8Array):Promise<ResourceEntry> }
+export function offlineBridge(): Bridge | undefined {
+  if (typeof window === 'undefined') return undefined
+  const b = (window as unknown as { electronAPI?: Bridge }).electronAPI
+  return b?.offlineRead ? b : undefined
+}
+export type OfflineState = Stored & { syncing: boolean; error: string; loaded: boolean; resources:ResourceStatus; stage:'idle'|'text'|'resources'; processed:number; failures:number; resourceErrors:{kind:string;label:string;message:string}[] }
+let state: OfflineState = { enabled: false, snapshot: null, syncing: false, error: '', loaded: false, resources:emptyResources(),stage:'idle',processed:0,failures:0,resourceErrors:[] }
+const listeners = new Set<() => void>()
+let loading: Promise<void> | undefined
+let running: Promise<void> | undefined
+function update(patch: Partial<OfflineState>) {
+  state = { ...state, ...patch }
+  listeners.forEach(fn => fn())
+}
+export function subscribeOffline(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn) } }
+export function getOfflineState() { return state }
+export async function loadOffline() {
+  if (state.loaded) return
+  if (!loading) loading = (async () => {
+    try { const b = offlineBridge(); if (b) { update(await b.offlineRead()); if(b.offlineAssetsRead)update({resources:await b.offlineAssetsRead()}) } }
+    catch (e) { update({ error: String(e) }) }
+    finally { update({ loaded: true }) }
+  })()
+  await loading
+}
+export async function setOfflineEnabled(enabled: boolean) {
+  await loadOffline()
+  const b = offlineBridge()
+  if (!b) return
+  try { update({ ...await b.offlineEnable(enabled), error: '' }) }
+  catch (e) { update({ error: String(e) }) }
+}
+export async function syncOffline() {
+  await loadOffline()
+  if (running) return running
+  const b = offlineBridge()
+  if (!b || !state.enabled || !navigator.onLine) return
+  update({ syncing: true, error: '',stage:'text',processed:0,failures:0,resourceErrors:[] })
+  running = (async () => {
+    try {
+      const { supabase } = await import('./supabase')
+      const { data, error } = await supabase.rpc('get_offline_public_snapshot_v2').abortSignal(AbortSignal.timeout(60000))
+      if (error) throw new Error(error.message)
+      if (!data || data.version !== 1 || !offlineSections.every(k => Array.isArray(data[k]))) throw new Error('云端快照格式不正确')
+      if (!state.enabled) return
+      const snapshot=data as Snapshot
+      // Keep only the initials of users included in the public snapshot.
+      const initialsResult = await supabase.rpc('get_all_pinyin_initials').abortSignal(AbortSignal.timeout(15000))
+      const publicNames = new Set(snapshot.users.map(u=>u.name))
+      snapshot.pinyinInitials = (initialsResult.error
+        ? state.snapshot?.pinyinInitials ?? []
+        : initialsResult.data ?? []).filter((r:Row)=>publicNames.has(r.name))
+
+      // Attachment slots expire by design. Do not turn them into permanent offline copies.
+      const candidates=collectResources(snapshot)
+      const attachments=candidates.filter(r=>r.kind==='attachment')
+      const tokens=attachments.map(r=>attachmentToken(r.url)!).filter(Boolean)
+      const statuses:Row[]=[]
+      let statusError=''
+      for(let i=0;i<tokens.length;i+=100) {
+        const result=await supabase.rpc('get_file_link_statuses',{p_share_tokens:tokens.slice(i,i+100)}).abortSignal(AbortSignal.timeout(30000))
+        if(result.error){statusError='部分附件状态未能确认，本次不会保存这些附件';continue}
+        statuses.push(...(result.data??[]))
+      }
+      snapshot.fileStatuses=statuses
+      update({...await b.offlineSave(snapshot),error:statusError})
+      const permanent=new Set(statuses.filter(r=>r.status==='active' && r.expires_at==null).map(r=>r.share_token))
+      const items=candidates.filter(r=>r.kind!=='attachment'||permanent.has(attachmentToken(r.url)))
+      const plan=await b.offlineAssetsPlan({items,skipped:candidates.length-items.length})
+      update({resources:plan,stage:'resources',processed:plan.entries.length})
+      const saved=new Set(plan.entries.map(e=>e.url))
+      const remaining=items.filter(r=>!saved.has(r.url))
+      let cursor=0
+      await Promise.all(Array.from({length:Math.min(4,remaining.length)},async()=>{
+        while(cursor<remaining.length && state.enabled && navigator.onLine) {
+          const item=remaining[cursor++]
+          try {
+            let entry:ResourceEntry
+            if(isProjectResource(item)) entry=await b.offlineAssetDownload(item)
+            else {
+              const {bytes,mime,name}=await downloadResource(item)
+              entry=await b.offlineAssetSave({...item,mime,name},bytes)
+            }
+            update({resources:{...state.resources,entries:[...state.resources.entries,entry]}})
+          } catch(e) {
+            const label=item.name || new URL(item.url).hostname
+            // Avoid logging share tokens, signed URLs or entire response bodies.
+            const message=e instanceof Error && /^(HTTP \d+|不是受支持的图片|文件超过|响应无内容|空文件|Invalid resource size|Not a supported image|Resource exceeds|Untrusted resource redirect)/.test(e.message) ? e.message : '网络或资源访问失败'
+            update({failures:state.failures+1,resourceErrors:[...state.resourceErrors.slice(-19),{kind:item.kind,label,message}]})
+          }
+          finally {update({processed:state.processed+1})}
+        }
+      }))
+      update({resources:await b.offlineAssetsRead()})
+    } catch (e) { update({ error: e instanceof Error ? e.message : String(e) }) }
+    finally { update({ syncing: false,stage:'idle' }); running = undefined }
+  })()
+  return running
+}
+const dateSort = (a: Row, b: Row) => String(b.created_at).localeCompare(String(a.created_at)) || String(a.id).localeCompare(String(b.id))
+const page = (rows: Row[], p: Row) => rows.slice(Math.max(0, Number(p.p_offset) || 0), Math.max(0, Number(p.p_offset) || 0) + Math.min(200, Math.max(1, Number(p.p_limit) || 50)))
+export function offlineResult(s: Snapshot, name: string, p: Row): unknown {
+  const posts = () => [...s.posts].sort((a,b) => Number(b.is_pinned)-Number(a.is_pinned) || dateSort(a,b))
+  const profile = (key: string) => s.profiles.find(u => u.id === key || u.username === key) ?? null
+  const rowsByArticle: Row[] = s.articles.map(a => ({ ...a, result_type: 'article', like_count: a.upvote_count, has_js: a.has_js === true }))
+  const articleRows = () => rowsByArticle
+  const byId = new Map(rowsByArticle.map(a=>[a.id,a]))
+  const groups = s.collections ?? []
+  const members = (g: Row) => (g.members as string[]).map(id=>byId.get(id)).filter((a):a is Row=>!!a)
+  const groupFor = (a: Row) => groups.find(g=>g.members.includes(a.id))
+  const meta = (g: Row) => ({collection_key:g.author_id+':'+g.prefix,collection_prefix:g.prefix,collection_title:g.title,collection_article_count:g.members.length})
+  const comments = (source: string, target: string) => s.comments.filter(c => c.source === source && c.target === target).sort(dateSort).map(({ source: _s, target: _t, ...row }) => row)
+  switch (name) {
+    case 'emoji_get_library': return s.emojiLibraries?.find(r=>r.user_id===p.p_user_id)?.library ?? {emojis:[],packs:[]}
+    case 'emoji_user_packs': {const u=profile(p.p_username);return s.emojiLibraries?.find(r=>r.user_id===u?.id)?.publicPacks??[]}
+    case 'get_page_assets': return s.wikiAssets?.find(r=>r.slug===p.p_slug)?.assets??[]
+    case 'get_file_link_statuses': return (s.fileStatuses??[]).filter(r=>Array.isArray(p.p_share_tokens)&&p.p_share_tokens.includes(r.share_token))
+    case 'get_all_users': return s.users
+    case 'get_public_user_builtin_tags': return s.tags.filter(t => !p.p_user_id || t.user_id === p.p_user_id)
+    case 'get_user_profile': return profile(p.p_username)
+    case 'get_user_profile_by_id': return profile(p.p_user_id)
+    case 'get_forum_posts': return posts()
+    case 'get_forum_post': return s.posts.filter(x => x.id === p.p_post_id)
+    case 'get_all_wiki_pages': return s.wiki.map(({ slug,title,frontmatter }) => ({ slug,title,frontmatter })).sort((a,b)=>String(a.slug).localeCompare(String(b.slug)))
+    case 'get_wiki_page': return s.wiki.filter(w => w.slug === p.p_slug)
+    case 'get_comments': return comments(p.p_source,p.p_target)
+    case 'get_plaza_categories': return s.categories
+    case 'get_plaza_collection': {
+      const g=groups.find(g=>g.author_id===p.p_author_id && g.prefix===String(p.p_prefix??'').trim().slice(0,2))
+      return g ? members(g).reverse().map(a=>({...a,...meta(g),article_count:g.members.length})) : []
+    }
+    case 'get_plaza_article_navigation': {
+      const a=articleRows().find(a=>a.id===p.p_article_id)
+      const g=a && groupFor(a)
+      if(!g)return []
+      const rows=members(g), i=rows.findIndex(x=>x.id===a!.id)
+      return [{...meta(g),collection_author_id:g.author_id,previous_slug:rows[i-1]?.slug??null,previous_title:rows[i-1]?.title??null,next_slug:rows[i+1]?.slug??null,next_title:rows[i+1]?.title??null}]
+    }
+    case 'get_plaza_article': return articleRows().filter(a => a.slug === p.p_slug)
+    case 'get_plaza_articles':
+    case 'get_plaza_feed_options': {
+      if (p.p_liked || p.p_my) return undefined
+      const q = String(p.p_search || '').toLowerCase()
+      const categories = new Set<string>(p.p_category_id ? [p.p_category_id] : [])
+      if (categories.size) for (let i=0;i<s.categories.length;i++) for (const c of s.categories) if (categories.has(c.parent_id)) categories.add(c.id)
+      const key = p.p_sort_by === 'likes' ? 'upvote_count' : p.p_sort_by === 'updated_at' ? 'updated_at' : 'created_at'
+      const eligible = articleRows().filter(a => !categories.size || categories.has(a.category_id))
+      const matches = eligible.filter(a => !q || [a.title,a.content,a.author_username].some(t=>String(t??'').toLowerCase().includes(q)))
+      const rows:Row[]=[]
+      for(const a of matches) {
+        const g=groupFor(a)
+        if(name==='get_plaza_articles'||p.p_expand_collections||q||!g)rows.push({...a,...(g?meta(g):{})})
+      }
+      if(name==='get_plaza_feed_options'&&!p.p_expand_collections)for(const g of groups) {
+        if(!matches.some(a=>g.members.includes(a.id)))continue
+        const latest=eligible.filter(a=>g.members.includes(a.id)).sort(dateSort)[0]
+        if(latest)rows.push({...latest,...meta(g),id:null,slug:null,result_type:'collection',title:g.prefix,collection_latest_article_title:latest.title,collection_latest_article_slug:latest.slug})
+      }
+      const value = (a: Row) => {
+        const all=a.result_type==='collection'?members(groups.find(g=>g.author_id+':'+g.prefix===a.collection_key)!):[a]
+        if(p.p_sort_by==='likes')return all.reduce((sum,x)=>sum+Number(x.upvote_count??0),0)
+        if(p.p_sort_by==='latest_comment')return all.map(x=>comments('plaza',x.id).find(c=>!c.deleted)?.created_at??'').sort().at(-1)??''
+        if(p.p_sort_by==='updated_at')return all.map(x=>String(x[key]??'')).sort().at(-1)??''
+        return String(a.created_at??'')
+      }
+      const sortValues=new Map(rows.map(a=>[a,value(a)]))
+      rows.sort((a,b)=>{
+        const av=sortValues.get(a)!,bv=sortValues.get(b)!
+        if(p.p_sort_by==='latest_comment' && (!av || !bv))return Number(!av)-Number(!bv)||dateSort(a,b)
+        return (p.p_sort_order==='asc'?1:-1)*(typeof av==='number'?Number(av)-Number(bv):String(av).localeCompare(String(bv))) || dateSort(a,b)
+      })
+      return page(rows,p)
+    }
+    case 'get_all_wishes': return s.wishes.filter(w => !p.p_tier || w.estimated_tier === p.p_tier).sort((a,b) => (a.status==='done'?2:a.status==='cancelled'?3:1)-(b.status==='done'?2:b.status==='cancelled'?3:1) || Number(b.extra_money??0)-Number(a.extra_money??0) || dateSort(a,b))
+    case 'get_wish_by_id': return s.wishes.filter(w => w.id === p.p_id)
+    case 'get_user_forum_posts': { const u=profile(p.p_username); return u?.privacy_posts === 'public' ? page(posts().filter(x=>x.author_id===u.id).sort(dateSort),p) : [] }
+    case 'get_user_plaza_articles': { const u=profile(p.p_username); return u?.privacy_articles === 'public' ? page(articleRows().filter(x=>x.author_id===u.id).sort(dateSort),p) : [] }
+    default: return undefined
+  }
+}
+// Only allowlisted read RPCs can fall back; authorization errors and writes never do.
+export async function offlineFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const b = offlineBridge()
+  if (!b) return fetch(input, init)
+  const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+  const name = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url.pathname)?.[1]
+  if (!name || name.startsWith('get_offline_public_snapshot')) return fetch(input, init)
+  const fallback = async () => {
+    await loadOffline()
+    if (!state.enabled || !state.snapshot) return undefined
+    let params: Row = {}
+    try { params = typeof init?.body === 'string' ? JSON.parse(init.body) : {} } catch { return undefined }
+    const result = offlineResult(state.snapshot,name,params)
+    if (result === undefined) return undefined
+    const range = new Headers(init?.headers).get('range')
+    let body = result
+    if (range && Array.isArray(result)) {
+      const m = /^(\d+)-(\d+)$/.exec(range)
+      if (m) body = result.slice(Number(m[1]),Number(m[2])+1)
+    }
+    return new Response(JSON.stringify(body), { status: 200, headers: {'content-type':'application/json'} })
+  }
+  if (!navigator.onLine) {
+    const cached = await fallback()
+    if (cached) return cached
+    return new Response(JSON.stringify({ message: '当前离线，此功能需要联网', code: 'OFFLINE', details: null, hint: null }), { status: 503, headers: {'content-type':'application/json'} })
+  }
+  try { return await fetch(input, init) }
+  catch (error) {
+    if (init?.signal?.aborted) throw error
+    const cached = await fallback()
+    if (cached) return cached
+    throw error
+  }
+}
+
+export function cachedResource(value:string,kind?:'attachment'):ResourceEntry|undefined {
+  if(!state.enabled)return
+  const url=canonicalResourceUrl(value)
+  if(!url)return
+  return state.resources.entries.find(r=>r.url===url && (kind ? r.kind===kind : r.kind!=='attachment'))
+}

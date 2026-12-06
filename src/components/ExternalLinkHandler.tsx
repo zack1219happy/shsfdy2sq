@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { downloadCachedAttachment, installOfflineResourceDisplay } from '@/lib/offline-resource-display'
 
 interface ElectronAPI {
   isElectron?: boolean
@@ -50,10 +51,11 @@ export default function ExternalLinkHandler({ children }: { children: React.Reac
         if (url.origin !== window.location.origin) {
           e.preventDefault()
           e.stopPropagation()
+          if (downloadCachedAttachment(url.href)) return
           // Electron 环境走系统浏览器打开
           const electronWindow = window as ElectronWindow
           if (electronWindow.electronAPI?.isElectron) {
-            electronWindow.electronAPI.openExternal(href)
+            electronWindow.electronAPI.openExternal(url.href)
           } else {
             window.open(href, '_blank', 'noopener,noreferrer')
           }
@@ -65,7 +67,8 @@ export default function ExternalLinkHandler({ children }: { children: React.Reac
     }
 
     document.addEventListener('click', handler)
-    return () => document.removeEventListener('click', handler)
+    const stopResources=installOfflineResourceDisplay()
+    return () => { document.removeEventListener('click', handler); stopResources() }
   }, [])
 
   return <>{children}</>

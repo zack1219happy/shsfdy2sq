@@ -1,5 +1,8 @@
 'use client'
 
+import { integerError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
 import { UserName } from '@/components/UserName'
@@ -43,7 +46,9 @@ export default function WishForm({
     submitting: boolean
     onSubmit: () => void
 }) {
-    const formValid = description.trim().length > 0
+    const extraError = integerError(extraMoney,0,2147483647,false)
+    const budgetError = integerError(budgetCap,0,2147483647,false)
+    const formValid = description.trim().length > 0 && !extraError && !budgetError
 
     return (
         <section className={styles.section}>
@@ -58,7 +63,7 @@ export default function WishForm({
                     <label className={styles.formLabel}>
                         想要的功能 <span className={styles.required}>*</span>
                     </label>
-                    <div style={{
+                    <div data-field-invalid={!description.trim()} style={{
                         border: '1px solid var(--color-border)',
                         borderRadius: 'var(--border-radius)',
                         overflow: 'hidden',
@@ -72,6 +77,7 @@ export default function WishForm({
                     </div>
                 </div>
 
+                <FieldError error={description.trim() ? '' : '请输入功能描述'} />
                 {/* 联系方式 */}
                 <div className={styles.formGroup}>
                     <label className={styles.formLabel}>怎么联系你</label>
@@ -129,14 +135,15 @@ export default function WishForm({
                         <span className={styles.inputPrefix}>¥</span>
                         <input
                             className={styles.formInput}
-                            type="number"
-                            min="0"
-                            step="1"
+                            type="text"
+                            inputMode="numeric"
                             placeholder="加越多排名越靠前"
                             value={extraMoney}
+                            {...invalidField(extraError)}
                             onChange={(e) => onExtraMoneyChange(e.target.value)}
                         />
                     </div>
+                    <FieldError error={extraError} />
                     <p className={styles.formHint}>填写后我会联系你确认收款，确认后才生效</p>
                 </div>
 
@@ -150,16 +157,17 @@ export default function WishForm({
                         <span className={styles.inputPrefix}>¥</span>
                         <input
                             className={styles.formInput}
-                            type="number"
-                            min="0"
-                            step="1"
+                            type="text"
+                            inputMode="numeric"
                             placeholder="超出后先联系你确认，不填就不限"
                             value={budgetCap}
+                            {...invalidField(budgetError)}
                             onChange={(e) => onBudgetCapChange(e.target.value)}
                         />
                     </div>
                 </div>
 
+                <FieldError error={budgetError} />
                 {/* 积分余额提示 */}
                 {session && (
                     <div style={{

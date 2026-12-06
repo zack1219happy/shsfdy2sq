@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -61,7 +64,7 @@ export default function AgreementEditPage() {
   }, [slug, isAdmin])
 
   const handleSave = useCallback(async () => {
-    if (!slug || !title.trim() || !content.trim() || submitting) return
+    if (!slug || textError(title,100,'标题') || !content.trim() || submitting) return
     setSubmitting(true)
     setError(null)
     try {
@@ -123,11 +126,12 @@ export default function AgreementEditPage() {
           <button
             className={`${forumStyles.btn} ${forumStyles.btnPrimary}`}
             onClick={handleSave}
-            disabled={submitting || !title.trim() || !content.trim()}
+            disabled={submitting || !!textError(title,100,'标题') || !content.trim()}
           >
             {submitting ? '保存中…' : '保存'}
           </button>
         </div>
+        <FieldError error={content.trim() ? '' : '请输入正文'} />
       </div>
 
       {error && <div className={styles.editError}>❌ {error}</div>}
@@ -139,10 +143,11 @@ export default function AgreementEditPage() {
           placeholder="页面标题"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          maxLength={100}
+          {...invalidField(textError(title,100,'标题'))}
           autoFocus
         />
-        <div className={forumStyles.editorWrapper}>
+        <FieldError error={textError(title,100,'标题')} />
+        <div className={forumStyles.editorWrapper} data-field-invalid={!content.trim()}>
           <MarkdownEditor value={content} onChange={setContent} className={forumStyles.editorNoBorder} contextUserId={null} />
         </div>
       </div>

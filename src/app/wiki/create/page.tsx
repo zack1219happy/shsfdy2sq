@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -200,8 +203,10 @@ export default function WikiCreatePage() {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  const pathError = textError(pathInput,150,'页面路径') || (!/^[a-zA-Z0-9一-鿿_-]+(\/[a-zA-Z0-9一-鿿_-]+)*$/.test(slug) ? '页面路径格式不合法' : '')
+  const titleError = textError(title,100,'标题')
   const handleSubmit = useCallback(async () => {
-    if (!slug.trim() || !title.trim() || submitting) return
+    if (pathError || titleError || submitting) return
     // slug 只允许字母数字中文连字符下划线斜杠
     if (!slug.match(/^[a-zA-Z0-9一-鿿_-]+(\/[a-zA-Z0-9一-鿿_-]+)*$/)) {
       setError('页面路径包含非法字符，仅支持字母、数字、中文、连字符和下划线')
@@ -218,7 +223,7 @@ export default function WikiCreatePage() {
     } finally {
       setSubmitting(false)
     }
-  }, [slug, title, content, submitting])
+  }, [slug, title, content, submitting, pathError, titleError])
 
   if (!session) {
     return (
@@ -330,11 +335,12 @@ export default function WikiCreatePage() {
               placeholder={'校园/花草/页面名'}
               value={pathInput}
               onChange={(e) => handlePathChange(e.target.value)}
-              maxLength={150}
+              {...invalidField(pathError)}
               autoFocus
             />
           </div>
 
+          <FieldError error={pathError} />
           {/* 翻译后 slug 预览 */}
           {pathInput.trim() && (
             <div className={styles.pathPreview}>
@@ -368,10 +374,11 @@ export default function WikiCreatePage() {
             placeholder="如：月季图鉴"
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
-            maxLength={100}
+            {...invalidField(titleError)}
           />
         </div>
 
+        <FieldError error={titleError} />
         {/* 内容编辑器 */}
         <div className={forumStyles.editorWrapper}>
           <MarkdownEditor
@@ -387,7 +394,7 @@ export default function WikiCreatePage() {
           <button
             className={`${forumStyles.btn} ${forumStyles.btnPrimary}`}
             onClick={handleSubmit}
-            disabled={submitting || !slug.trim() || !title.trim()}
+            disabled={submitting || !!pathError || !!titleError}
           >
             {submitting ? '提交中…' : '提交审核'}
           </button>

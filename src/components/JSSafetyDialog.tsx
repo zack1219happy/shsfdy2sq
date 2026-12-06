@@ -57,8 +57,8 @@ export default function JSSafetyDialog({ onChoice }: Props) {
           color: 'var(--color-text-secondary, #555)',
         }}>
           此文章启用了 JavaScript 功能，可能包含动态内容。
-          在信任此内容之前，请谨慎决定是否运行其中的脚本，
-          以免对您的设备和数据造成损害。
+          交互脚本在独立沙箱中运行，不能直接访问社区账户或主页面，仅可调用受控的文章接口。
+          安全模式只展示源码，不执行脚本。
         </p>
 
         {/* 不再提示 */}
@@ -113,7 +113,7 @@ export default function JSSafetyDialog({ onChoice }: Props) {
               fontWeight: 600,
             }}
           >
-            📄 仍然阅读原文
+            运行交互内容
           </button>
         </div>
       </div>

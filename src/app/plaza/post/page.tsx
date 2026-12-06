@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -9,8 +12,7 @@ import WikiContent from '@/components/WikiContent'
 import { renderMarkdown, createMarkdown, extractHeadingsFromHtml, type Heading } from '@/lib/markdown'
 import { getSession, type UserSession } from '@/lib/auth'
 import { markNotificationsReadForPage } from '@/lib/api/notifications'
-import { awardPlazaArticlePoints, deletePlazaArticle, fetchPlazaArticle, fetchPlazaArticleNavigation, fetchPlazaArticleTips, fetchPlazaCategories, getPlazaStorage, getUserPlazaVote, removePlazaVote, sendPlazaPoints, setPlazaStorage, tipPlazaArticle, updatePlazaArticle, votePlazaArticle } from '@/lib/api/plaza'
-import { fetchMyPoints } from '@/lib/api/points'
+import { awardPlazaArticlePoints, deletePlazaArticle, fetchPlazaArticle, fetchPlazaArticleNavigation, fetchPlazaCategories, getUserPlazaVote, removePlazaVote, tipPlazaArticle, updatePlazaArticle, votePlazaArticle } from '@/lib/api/plaza'
 import { formatDate } from '@/lib/forum'
 import { loadPinyinInitialsFromDB } from '@/lib/people'
 import TableOfContents from '@/components/TableOfContents'
@@ -19,7 +21,7 @@ import { PostDetailShell, VoteBar } from '@/components/PostDetail'
 import { useReturnToPrevious } from '@/components/NavigationHistory'
 import PointsAmountModal from '@/components/PointsAmountModal'
 import ToggleField from '@/components/ToggleField'
-import type { PlazaArticleDetail, PlazaArticleNavigation, PlazaCategory, PlazaAPI } from '@/types/plaza'
+import type { PlazaArticleDetail, PlazaArticleNavigation, PlazaCategory } from '@/types/plaza'
 import { getCategoryPathById } from '@/types/plaza'
 import { UserName } from '@/components/UserName'
 import { showWarningToast } from '@/lib/toast'
@@ -33,13 +35,6 @@ const MarkdownEditor = dynamic(
     () => import('@/components/MarkdownEditor').then((m) => m.MarkdownEditor),
     { ssr: false },
 )
-
-declare global {
-    interface Window {
-        /** 暴露给 ```sandbox 沙箱 JS 的全局 API（同源 iframe 内通过 window.plazaAPI 访问） */
-        plazaAPI?: PlazaAPI
-    }
-}
 
 /* ==============================================================
    文章详情页 — 查看 / 编辑 / 删除 / 赞+踩 / 投币 / 奖励
@@ -82,6 +77,10 @@ export default function PlazaArticlePage() {
 
     useEffect(() => {
         if (!slug) return
+        let active = true
+        setJsMode(null)
+        setShowDialog(false)
+        setArticle(null)
         ;(async () => {
             try {
                 setLoading(true)
@@ -91,6 +90,7 @@ export default function PlazaArticlePage() {
                     fetchPlazaArticle(slug),
                     getSession(),
                 ])
+                if (!active) return
                 setArticle(a)
                 setSession(s)
                 // 加载成功后拉用户投票状态
@@ -102,11 +102,12 @@ export default function PlazaArticlePage() {
                     getUserPlazaVote(a.id).then((v) => setMyVote(v as "up" | "down" | null)).catch(() => {})
                 }
             } catch (e: unknown) {
-                setError(e instanceof Error ? e.message : null)
+                if (active) setError(e instanceof Error ? e.message : null)
             } finally {
-                setLoading(false)
+                if (active) setLoading(false)
             }
         })()
+        return () => { active = false }
     }, [slug])
 
     /** 局部刷新文章（更新 comment_count 等） */
@@ -131,36 +132,6 @@ export default function PlazaArticlePage() {
         removeVote: removePlazaVote,
         refresh: refreshArticle,
     })
-
-    // ── 注入沙箱 JS 全局 API：window.plazaAPI ──
-    // 每个 sandbox iframe（同源）内的桥接脚本会把自身 window.plazaAPI 指向这里，
-    // 并把 setWindowHeight 替换为基于 frameElement 的实现。
-    useEffect(() => {
-        if (!article) return
-        const api: PlazaAPI = {
-            getUserInfo: async () => {
-                const s = getSession()
-                if (!s) return null
-                const totalPoints = await fetchMyPoints()
-                return { username: s.username, student_id: s.studentId, total_points: totalPoints }
-            },
-            setWindowHeight: () => {
-                // 真实实现由 SandboxBox 注入 iframe 的桥接脚本负责（frameElement 定位自身 iframe），
-                // 父页面该方法为 no-op，避免误用（无 iframe 上下文无法定位目标）。
-            },
-            sendPoints: (amount, cap, floor, once = false) =>
-                sendPlazaPoints(article.id, amount, cap, floor, once),
-            getArticleTips: () => fetchPlazaArticleTips(article.id),
-            storage: {
-                getItem: (key) => getPlazaStorage(article.id, key),
-                setItem: (key, value) => setPlazaStorage(article.id, key, value),
-            },
-        }
-        window.plazaAPI = api
-        return () => {
-            if (window.plazaAPI === api) delete window.plazaAPI
-        }
-    }, [article])
 
     useEffect(() => {
         loadPinyinInitialsFromDB()
@@ -209,9 +180,10 @@ export default function PlazaArticlePage() {
             } catch { /* 忽略 */ }
 
             // 无存储偏好 → 显示弹窗
+            setJsMode('safe')
             setShowDialog(true)
         })()
-    }, [article, slug, editing])
+    }, [article?.id, article?.has_js, slug, editing])
 
     // ── 编辑草稿恢复 ──
     useEffect(() => {
@@ -264,8 +236,9 @@ export default function PlazaArticlePage() {
         clearEditDraft()
     }
 
+    const titleError = textError(editTitle,100,'标题')
     const submitEdit = async () => {
-        if (!article || !editTitle.trim() || !editContent.trim() || submitting) return
+        if (!article || titleError || !editContent.trim() || submitting) return
         setSubmitting(true)
         try {
             await updatePlazaArticle(
@@ -350,14 +323,14 @@ export default function PlazaArticlePage() {
             <div className={pd.tocWrap}>
                 <PostDetailShell
                     title={editing ? (
-                        <input
+                        <div className="validated-field"><input
                             className={styles.titleInput}
                             type="text"
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
-                            maxLength={100}
+                            {...invalidField(titleError)}
                             autoFocus
-                        />
+                        /><FieldError error={titleError} /></div>
                     ) : (
                         <h1 className={pd.detailTitle}>
                             <span dangerouslySetInnerHTML={{ __html: renderMarkdown(article.title) }} />
@@ -463,7 +436,7 @@ export default function PlazaArticlePage() {
                                 <button
                                     className={`${styles.btn} ${styles.btnPrimary}`}
                                     onClick={submitEdit}
-                                    disabled={submitting}
+                                    disabled={submitting || !!titleError || !editContent.trim()}
                                 >
                                     {submitting ? '保存中…' : '保存'}
                                 </button>
@@ -472,7 +445,7 @@ export default function PlazaArticlePage() {
                     ) : (
                         <div className={pd.detail}>
                             <div className={pd.detailBody}>
-                                <WikiContent content={article.content} className="wiki-body" noSanitize={jsMode === 'js'} format="markdown" contextUserId={article.author_id} />
+                                <WikiContent content={article.content} className="wiki-body" noSanitize={article.has_js === true && jsMode === 'js' && !showDialog} sandboxScope={article.id} format="markdown" contextUserId={article.author_id} />
                             </div>
 
                             {navigation && (

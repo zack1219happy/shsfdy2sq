@@ -1,0 +1,62 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const ts = require('typescript');
+const compile = file => ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/'+file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+const source=compile('offline.ts');
+const resources={};
+vm.runInNewContext(compile('offline-resources.ts'),{exports:resources,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL,AbortSignal,fetch,Uint8Array});
+const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',username:'user'}],profiles:[{id:'u',username:'user',privacy_posts:'private',privacy_articles:'public'}],posts:[{id:'f',author_id:'u',title:'post',created_at:'2026-01-01'}],articles:[{id:'a',slug:'article',author_id:'u',title:'文章',content:'正文',is_public:true,category_id:'c',created_at:'2026-01-02',upvote_count:3,has_js:true}],wiki:[{slug:'page',title:'wiki',content:'未访问正文',frontmatter:{}}],wishes:[{id:'w',estimated_tier:'A'}],comments:[{source:'wiki',target:'page',id:'c1',content:'comment',created_at:'2026-01-01'}],categories:[{id:'c'}],tags:[],emojiLibraries:[{user_id:'u',library:{emojis:[{name:'test',url:'https://example.com/emoji.png'}],packs:[]},publicPacks:[]}],wikiAssets:[{slug:'page',assets:[{filename:'x.png',data:'aGVsbG8=',mime_type:'image/png'}]}],fileStatuses:[{share_token:'t',status:'active',expires_at:null}]};
+function start(online, network) {
+  const exports={};
+  const navigator={onLine:online};
+  vm.runInNewContext(source,{exports,require:name=>name==='./offline-resources'?resources:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
+  return {exports,navigator};
+}
+function request(api,name,params={}) {return api.offlineFetch('https://example.test/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(params)})}
+test('断网首次查询未访问内容、用户、评论、文章搜索和分页',async()=>{
+  const {exports:api}=start(false,async()=>{throw Error('network')});
+  for(const [name,params,key,value] of [
+    ['get_wiki_page',{p_slug:'page'},'content','未访问正文'],
+    ['get_forum_post',{p_post_id:'f'},'id','f'],
+    ['get_plaza_article',{p_slug:'article'},'has_js',true],
+    ['get_plaza_feed_options',{p_search:'正文',p_limit:1,p_offset:0},'id','a'],
+    ['get_wish_by_id',{p_id:'w'},'id','w'],
+    ['get_comments',{p_source:'wiki',p_target:'page'},'id','c1'],
+    ['get_all_users',{},'id','u'],
+  ]) {assert.equal((await (await request(api,name,params)).json())[0][key],value)}
+  assert.equal((await (await request(api,'emoji_get_library',{p_user_id:'u'})).json()).emojis[0].name,'test');
+  assert.equal((await (await request(api,'get_page_assets',{p_slug:'page'})).json())[0].filename,'x.png');
+  assert.equal((await (await request(api,'get_file_link_statuses',{p_share_tokens:['t']})).json())[0].status,'active');
+  assert.deepEqual(await (await request(api,'get_user_forum_posts',{p_username:'user'})).json(),[]);
+  assert.equal((await request(api,'add_comment')).status,503);
+  assert.equal((await request(api,'get_notifications_page')).status,503);
+});
+test('网络错误回退，但服务端拒绝访问时不能回退',async()=>{
+  const {exports:api}=start(true,async()=>{throw Error('network')});
+  assert.equal((await (await request(api,'get_wiki_page',{p_slug:'page'})).json())[0].slug,'page');
+  const {exports:denied}=start(true,async()=>new Response('denied',{status:403}));
+  assert.equal((await request(denied,'get_wiki_page',{p_slug:'page'})).status,403);
+});
+
+test('集锦卡片、展开、详情、前后篇和搜索',async()=>{
+  const base=snapshot.articles[0]
+  snapshot.articles.push({...base,id:'b',slug:'article-b',title:'文章第二篇',created_at:'2026-01-03',has_js:false})
+  snapshot.collections=[{author_id:'u',prefix:'文章',title:'文章',members:['a','b']}]
+  try{
+    const {exports:api}=start(false,async()=>{throw Error('network')})
+    const rpc=async(name,params={})=>(await request(api,name,params)).json()
+    let rows=await rpc('get_plaza_feed_options')
+    assert.equal(rows.length,1);assert.equal(rows[0].result_type,'collection');assert.equal(rows[0].collection_latest_article_slug,'article-b')
+    rows=await rpc('get_plaza_feed_options',{p_expand_collections:true})
+    assert.equal(rows.length,2);assert.ok(rows.every(r=>r.result_type==='article'))
+    rows=await rpc('get_plaza_collection',{p_author_id:'u',p_prefix:'文章'})
+    assert.deepEqual(rows.map(r=>r.id),['b','a'])
+    rows=await rpc('get_plaza_article_navigation',{p_article_id:'a'})
+    assert.equal(rows[0].next_slug,'article-b');assert.equal(rows[0].previous_slug,null)
+    rows=await rpc('get_plaza_feed_options',{p_search:'第二篇'})
+    assert.equal(rows.length,2)
+  }finally{snapshot.articles.pop();delete snapshot.collections}
+})

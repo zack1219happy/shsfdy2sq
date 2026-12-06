@@ -44,7 +44,7 @@ export function checkNameError(name: string, taken: string[] = []): string {
   if (!name) return '名称不能为空'
   if (name !== name.trim()) return '首尾不能有空格'
   if (/[\n\r]/.test(name)) return '名称不能换行'
-  if (name.length > 20) return '最多 20 个字'
+  if (Array.from(name).length > 20) return '最多 20 个字'
   if (/[():{}]/.test(name)) return '不能包含半角冒号、括号、花括号'
   if (taken.includes(name)) return '这个名字已经在你的表情库里'
   return ''
@@ -110,6 +110,7 @@ export function EmojiDialogHost() {
   const submitError = error || invalid
 
   const onConfirm = async () => {
+    if (busy) return
     const problem = checkNameError(value, state.taken ?? [])
     if (problem) { setError(problem); return }
     if (state.onSubmit) {
@@ -138,11 +139,11 @@ export function EmojiDialogHost() {
         <input
           className={`${styles.dialogInput} ${submitError ? styles.dialogInputInvalid : ''}`}
           value={value}
-          maxLength={40}
+          aria-invalid={!!submitError}
           autoFocus
           onChange={(e) => { setValue(e.target.value); setError('') }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); void onConfirm() }
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void onConfirm() }
             if (e.key === 'Escape') finish(null)
           }}
         />

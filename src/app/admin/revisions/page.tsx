@@ -1,5 +1,8 @@
 'use client'
 
+import { integerError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -426,12 +429,13 @@ export default function AdminRevisionsPage() {
 function ReviewActionBar({ comment, onCommentChange, points, onPointsChange, onReject, onApprove, submitting }: {
     comment: string
     onCommentChange: (v: string) => void
-    points: number
-    onPointsChange: (v: number) => void
+    points: string
+    onPointsChange: (v: string) => void
     onReject: () => void
     onApprove: () => void
     submitting: boolean
 }) {
+    const pointsError = integerError(points,0,1000)
     return (
         <div className={styles.actionBar}>
             <input
@@ -442,27 +446,23 @@ function ReviewActionBar({ comment, onCommentChange, points, onPointsChange, onR
                 onChange={(e) => onCommentChange(e.target.value)}
                 style={{ flex: 1, fontSize: '0.85rem' }}
             />
-            <label className={styles.pointsField} title="批准后发放给提交者；驳回不发放">
+            <div className="validated-field"><label className={styles.pointsField} title="批准后发放给提交者；驳回不发放">
                 <span className={styles.pointsLabel}>奖励积分</span>
                 <input
                     className={styles.pointsInput}
-                    type="number"
-                    min={0}
-                    max={1000}
-                    step={1}
+                    type="text"
+                    inputMode="numeric"
+                    {...invalidField(pointsError)}
                     value={points}
                     disabled={submitting}
-                    onChange={(e) => {
-                        const raw = e.target.value
-                        const n = raw === '' ? 0 : Math.floor(Number(raw))
-                        onPointsChange(Number.isFinite(n) ? Math.max(0, Math.min(1000, n)) : 0)
-                    }}
+                    onChange={(e) => onPointsChange(e.target.value)}
                 />
             </label>
+            <FieldError error={pointsError} /></div>
             <button className={`${forumStyles.btn} ${forumStyles.btnOutline}`} onClick={onReject} disabled={submitting}>
                 {submitting ? '处理中…' : '驳回'}
             </button>
-            <button className={`${forumStyles.btn} ${forumStyles.btnPrimary}`} onClick={onApprove} disabled={submitting}>
+            <button className={`${forumStyles.btn} ${forumStyles.btnPrimary}`} onClick={onApprove} disabled={submitting || !!pointsError}>
                 {submitting ? '处理中…' : '批准'}
             </button>
         </div>

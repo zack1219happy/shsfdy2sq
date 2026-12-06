@@ -4,6 +4,9 @@
 
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
@@ -233,7 +236,9 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
 
   /* ---- 确认插入 ---- */
 
+  const altError = textError(altText,200,'图片描述',false,false)
   const handleConfirm = () => {
+    if (altError) return
     if (!effectiveUrl.trim()) {
       setError('请上传图片或输入图片链接')
       return
@@ -334,8 +339,9 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
           placeholder="选填"
           value={altText}
           onChange={(e) => setAltText(e.target.value)}
-          maxLength={200}
+          {...invalidField(altError)}
         />
+        <FieldError error={altError} />
       </div>
 
       {/* 操作按钮 */}
@@ -350,7 +356,7 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
         <button
           className={`${styles.dialogBtn} ${styles.dialogBtnConfirm}`}
           onClick={handleConfirm}
-          disabled={!effectiveUrl.trim()}
+          disabled={!effectiveUrl.trim() || !!altError}
           type="button"
         >
           确定

@@ -1,5 +1,7 @@
 'use client'
 
+import { textError } from '@/lib/form-validation'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
@@ -63,7 +65,7 @@ export function useNewPostForm(options: NewPostFormOptions) {
     })
 
     const doPublish = useCallback(async () => {
-        if (!title.trim() || !content.trim()) return
+        if (textError(title,100,'标题') || !content.trim()) return
         const url = await options.publish(title.trim(), content.trim())
         clearDraft()
         router.push(url)
@@ -71,7 +73,7 @@ export function useNewPostForm(options: NewPostFormOptions) {
 
     /** 常规提交：先校验、再查重，命中重复则挂起等待用户决断 */
     const runSubmit = useCallback(async (force: boolean) => {
-        if (pending.current || !title.trim() || !content.trim()) return
+        if (pending.current || textError(title,100,'标题') || !content.trim()) return
         pending.current = true
         setSubmitting(true)
         setError(null)

@@ -1,5 +1,7 @@
 'use client'
 
+import { integerError } from '@/lib/form-validation'
+
 import { useState, useCallback, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
@@ -69,7 +71,7 @@ export default function WishingPoolPage() {
 
     // 提交
     const handleSubmit = useCallback(async () => {
-        if (!description.trim() || submitting) return
+        if (!description.trim() || submitting || integerError(extraMoney,0,2147483647,false) || integerError(budgetCap,0,2147483647,false)) return
         setSubmitting(true)
         setError(null)
 
@@ -79,8 +81,8 @@ export default function WishingPoolPage() {
                 p_contact_type: contactType,
                 p_contact_detail: contactType === 'dm' ? null : (contactDetail.trim() || null),
                 p_model_preference: modelPref,
-                p_extra_money: extraMoney.trim() ? parseInt(extraMoney.trim(), 10) : 0,
-                p_api_budget_cap: budgetCap.trim() ? parseInt(budgetCap.trim(), 10) : null,
+                p_extra_money: extraMoney.trim() ? Number(extraMoney.trim()) : 0,
+                p_api_budget_cap: budgetCap.trim() ? Number(budgetCap.trim()) : null,
                 p_estimated_tier: estimate.tier,
                 p_user_id: session?.userId || null,
             })

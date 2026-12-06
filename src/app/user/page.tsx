@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getSession, setPassword, changeUsername, clearSession } from '@/lib/auth'
@@ -83,7 +86,11 @@ function PasswordForm({ studentId }: { studentId: string }) {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
 
+  const credentialError = credential ? '' : '请输入当前密码或学号'
+  const passwordError = newPwd.length >= 4 ? '' : '密码至少 4 位'
+  const confirmError = confirmPwd && confirmPwd === newPwd ? '' : '两次输入的密码需一致'
   const handleSubmit = useCallback(async () => {
+    if (loading) return
     setMessage(null)
     if (!newPwd) { setMessage({ type: 'error', text: '请输入新密码' }); return }
     if (newPwd.length < 4) { setMessage({ type: 'error', text: '密码至少 4 位' }); return }
@@ -98,7 +105,7 @@ function PasswordForm({ studentId }: { studentId: string }) {
     } else {
       setMessage({ type: 'error', text: result.message })
     }
-  }, [studentId, credential, newPwd, confirmPwd])
+  }, [studentId, credential, newPwd, confirmPwd, loading])
 
   return (
     <div className={styles.settingsSection}>
@@ -106,22 +113,25 @@ function PasswordForm({ studentId }: { studentId: string }) {
       <div className={styles.form}>
         <div className={styles.field}>
           <label>当前密码 / 学号</label>
-          <input type="password" placeholder="有密码填密码，无密码填学号" value={credential} onChange={(e) => setCredential(e.target.value)} />
+          <input type="password" placeholder="有密码填密码，无密码填学号" value={credential} onChange={(e) => setCredential(e.target.value)} {...invalidField(credentialError)} />
+          <FieldError error={credentialError} />
         </div>
         <div className={styles.field}>
           <label>新密码</label>
-          <input type="password" placeholder="至少 4 位" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} />
+          <input type="password" placeholder="至少 4 位" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} {...invalidField(passwordError)} />
+          <FieldError error={passwordError} />
         </div>
         <div className={styles.field}>
           <label>确认新密码</label>
-          <input type="password" placeholder="再次输入新密码" value={confirmPwd} onChange={(e) => setConfirmPwd(e.target.value)} />
+          <input type="password" placeholder="再次输入新密码" value={confirmPwd} onChange={(e) => setConfirmPwd(e.target.value)} {...invalidField(confirmError)} />
+          <FieldError error={confirmError} />
         </div>
         {message && (
           <div className={`${styles.message} ${message.type === 'error' ? styles.error : styles.success}`}>
             {message.text}
           </div>
         )}
-        <button className={styles.submitBtn} type="button" onClick={handleSubmit} disabled={loading}>
+        <button className={styles.submitBtn} type="button" onClick={handleSubmit} disabled={loading || !!credentialError || !!passwordError || !!confirmError}>
           {loading ? '提交中…' : '更新密码'}
         </button>
       </div>
@@ -139,9 +149,11 @@ function UsernameForm({ studentId, currentUsername }: { studentId: string; curre
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
 
+  const usernameError = textError(newUsername,20,'新用户名')
+  const credentialError = password ? '' : '请输入密码或学号'
   const handleSubmit = useCallback(async () => {
+    if (loading || usernameError || credentialError) return
     setMessage(null)
-    if (!newUsername.trim()) { setMessage({ type: 'error', text: '请输入新用户名' }); return }
     setLoading(true)
     const result = await changeUsername(studentId, password, newUsername.trim())
     setLoading(false)
@@ -150,7 +162,7 @@ function UsernameForm({ studentId, currentUsername }: { studentId: string; curre
     } else {
       setMessage({ type: 'error', text: result.message })
     }
-  }, [studentId, newUsername, password])
+  }, [studentId, newUsername, password, loading, usernameError, credentialError])
 
   return (
     <div className={styles.settingsSection}>
@@ -158,18 +170,20 @@ function UsernameForm({ studentId, currentUsername }: { studentId: string; curre
       <div className={styles.form}>
         <div className={styles.field}>
           <label>新用户名</label>
-          <input type="text" placeholder="新用户名" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} maxLength={20} />
+          <input type="text" placeholder="新用户名" value={newUsername} onChange={(e) => setNewUsername(e.target.value)} {...invalidField(usernameError)} />
+          <FieldError error={usernameError} />
         </div>
         <div className={styles.field}>
           <label>密码 / 学号</label>
-          <input type="password" placeholder="有密码填密码，无密码填学号" value={password} onChange={(e) => setPassword_(e.target.value)} />
+          <input type="password" placeholder="有密码填密码，无密码填学号" value={password} onChange={(e) => setPassword_(e.target.value)} {...invalidField(credentialError)} />
+          <FieldError error={credentialError} />
         </div>
         {message && (
           <div className={`${styles.message} ${message.type === 'error' ? styles.error : styles.success}`}>
             {message.text}
           </div>
         )}
-        <button className={styles.submitBtn} type="button" onClick={handleSubmit} disabled={loading}>
+        <button className={styles.submitBtn} type="button" onClick={handleSubmit} disabled={loading || !!usernameError || !!credentialError}>
           {loading ? '提交中…' : '更新用户名'}
         </button>
       </div>

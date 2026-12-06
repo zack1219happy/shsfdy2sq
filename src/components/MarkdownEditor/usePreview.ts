@@ -12,6 +12,7 @@ import { usePersonRegistry } from '@/lib/person-registry-source'
 import { BASE_PATH } from '@/lib/constants'
 import { getPreviewLineAtTop } from './scrollSync'
 import { createSandboxPlaceholderPattern } from '@/lib/md-plugins/sandbox-block'
+import { buildSandboxDocument } from '@/lib/sandbox-document'
 import { hydrateFileLinks } from '@/lib/file-links'
 
 interface UsePreviewOptions {
@@ -22,7 +23,7 @@ interface UsePreviewOptions {
   titleSlugMap?: Record<string, string>
   /** 文件名→图片 URL 映射（如 wiki _assets/ 的 base64），传入后预览渲染 DB 图片 */
   assetsMap?: Record<string, string>
-  /** 跳过 DOMPurify 净化（用于已启用 JS 的文章预览） */
+  /** 允许隔离沙箱运行（宿主正文仍净化） */
   noSanitize?: boolean
   /** 表情身份：编辑者自己的 user id（wiki / 公告传 null 则不解析表情） */
   contextUserId?: string | null
@@ -62,7 +63,7 @@ export function usePreview({
 
   // 通过 render-client 统一渲染（开启 highlight + texmath + injectLn）
   const previewHtml = useMemo(() => {
-    const raw = renderMarkdownWithRegistry(content, liveRegistry, { highlight: true, texmath: true, injectLn: true, emojiContextUserId: contextUserId ?? null }, !noSanitize)
+    const raw = renderMarkdownWithRegistry(content, liveRegistry, { highlight: true, texmath: true, injectLn: true, emojiContextUserId: contextUserId ?? null }, true)
     // 渲染 [[Wiki 链接]]
     const withLinks = enhancePersonLinks(replaceWikiLinks(raw, effectiveMap, basePath), effectiveMap, basePath)
     // 处理 ```sandbox 块
@@ -70,8 +71,8 @@ export function usePreview({
     const withSandbox = withLinks.replace(SANDBOX_RE, (_match: string, payload: string) => {
       const decoded = decodeURIComponent(payload)
       if (noSanitize) {
-        const dataUri = 'data:text/html;charset=utf-8,' + encodeURIComponent(decoded)
-        return `<iframe src="${dataUri}" sandbox="allow-scripts" style="width:100%;border:none;display:block;min-height:300px"></iframe>`
+        const dataUri = 'data:text/html;charset=utf-8,' + encodeURIComponent(buildSandboxDocument(decoded))
+        return `<iframe src="${dataUri}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="交互预览" style="width:100%;border:none;display:block;min-height:300px"></iframe>`
       }
       const escaped = decoded
         .replace(/&/g, '&amp;')

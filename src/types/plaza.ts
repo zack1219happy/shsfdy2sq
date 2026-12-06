@@ -95,11 +95,11 @@ export interface PlazaArticleNavigation {
   next_title: string | null
 }
 
-/** 沙箱 JS getUserInfo() 返回值（未登录为 null） */
+/** 沙箱 JS getUserInfo() 返回值（未登录时拒绝） */
 export interface PlazaUserInfo {
   username: string
-  student_id: string
-  total_points: number
+  userId: string
+  initials: string | null
 }
 
 /** 文章打赏记录（getArticleTips 返回项） */
@@ -121,12 +121,14 @@ export interface PlazaStorageApi {
   setItem: (key: string, value: string) => Promise<boolean>
 }
 
-/** 暴露给沙箱 JS 的全局 API（window.plazaAPI） */
+/** 暴露给隔离沙箱的 API（window.sandboxAPI，旧名称 plazaAPI 兼容） */
 export interface PlazaAPI {
-  /** 当前读者信息；未登录返回 null */
-  getUserInfo: () => Promise<PlazaUserInfo | null>
+  /** 当前读者公开身份；未登录时拒绝 */
+  getUserInfo: () => Promise<PlazaUserInfo>
   /** 调整当前 sandbox iframe 高度（像素） */
   setWindowHeight: (height: number) => void
+  setHeight: (height: number) => void
+  autoHeight: () => void
   /**
    * 作者预埋悬赏：作者扣分 → 当前读者收分
    * @param amount 本次发放量

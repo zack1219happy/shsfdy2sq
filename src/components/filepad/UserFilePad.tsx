@@ -1,11 +1,15 @@
 'use client'
 
+import { useEffect, useState } from 'react'
+import { offlineBridge } from '@/lib/offline'
 import Link from 'next/link'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faUser, faHome, faCoins, faGift, faPalette, faLaughBeam, faCog } from '@fortawesome/free-solid-svg-icons'
+import { faUser, faHome, faCoins, faGift, faPalette, faLaughBeam, faCog, faDownload } from '@fortawesome/free-solid-svg-icons'
 import styles from '@/styles/filepad.module.css'
 
 export default function UserFilePad() {
+  const [desktop, setDesktop] = useState(false)
+  useEffect(() => setDesktop(!!offlineBridge()), [])
   return (
     <>
       <div className={styles.titleRow}>
@@ -38,6 +42,11 @@ export default function UserFilePad() {
           <FontAwesomeIcon icon={faLaughBeam} className={styles.treeIcon} />
           <span className={styles.treeLabel}>表情包管理</span>
         </Link>
+        {desktop && <Link href="/user/offline" className={styles.treePage}>
+          <span className={styles.chevronSlot} />
+          <FontAwesomeIcon icon={faDownload} className={styles.treeIcon} />
+          <span className={styles.treeLabel}>离线同步</span>
+        </Link>}
         <Link href="/user" className={styles.treePage}>
           <span className={styles.chevronSlot} />
           <FontAwesomeIcon icon={faCog} className={styles.treeIcon} />

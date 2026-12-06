@@ -1,5 +1,7 @@
 'use client'
 
+import { integerError } from '@/lib/form-validation'
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /** 审核草稿（可编辑的标题/正文） */
@@ -47,7 +49,7 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
     // ── 草稿 / 反馈 / 提交 ──
     const [draft, setDraft] = useState<ReviewDraft>({ title: '', content: '' })
     const [comment, setComment] = useState('')
-    const [points, setPoints] = useState(defaultPoints)
+    const [points, setPoints] = useState(String(defaultPoints))
     const [submitting, setSubmitting] = useState(false)
 
     // 渲染期重置：选中项或激活态变化时切回详情加载中（避免 effect 内同步 setState）
@@ -96,7 +98,7 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
     /** 打开某条待审项（清空反馈意见、积分回到默认值，返回 id 供路由跳转） */
     const open = useCallback((id: string) => {
         setComment('')
-        setPoints(defaultPoints)
+        setPoints(String(defaultPoints))
         return id
     }, [defaultPoints])
 
@@ -115,16 +117,16 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
             kind: 'approve' | 'reject',
             runAction: (id: string, draft: ReviewDraft, comment: string, current: TDetail, points: number) => Promise<unknown>,
         ) => {
-            if (!detail || submitting) return
+            if (!detail || submitting || (kind === 'approve' && integerError(points,0,1000))) return
             if (kind === 'reject' && !comment.trim() && !window.confirm('没有填写反馈意见，确定要驳回吗？')) return
             setSubmitting(true)
             try {
-                await runAction(detail.id, draft, comment, detail, points)
+                await runAction(detail.id, draft, comment, detail, kind === 'approve' ? Number(points) : 0)
                 const updated = await fetchList()
                 setItems(updated)
                 setDetail(null)
                 setComment('')
-                setPoints(defaultPoints)
+                setPoints(String(defaultPoints))
                 onSettled()
             } catch (e) {
                 window.alert(

@@ -169,7 +169,7 @@ export default function EmojiManagePage() {
               className={`${styles.dialogInput} ${styles.search}`}
               placeholder="名字（≤20 字，不能带半角冒号括号花括号）"
               value={packName}
-              maxLength={40}
+              aria-invalid={!!checkNameError(packName,takenNames)}
               onChange={(e) => setPackName(e.target.value)}
             />
             <button
@@ -181,7 +181,7 @@ export default function EmojiManagePage() {
               创建
             </button>
           </div>
-          {packName && checkNameError(packName, takenNames) && (
+          {checkNameError(packName, takenNames) && (
             <p className={styles.dialogError}>{checkNameError(packName, takenNames)}</p>
           )}
         </div>
@@ -500,13 +500,13 @@ function UploadPanel({ takenNames, packs, onDone }: {
       <label className={styles.dialogLabel} htmlFor="emoji-name-input">表情名字</label>
       <input
         id="emoji-name-input"
-        className={`${styles.dialogInput} ${nameError && name ? styles.dialogInputInvalid : ''}`}
+        className={`${styles.dialogInput} ${nameError ? styles.dialogInputInvalid : ''}`}
         value={name}
-        maxLength={40}
+        aria-invalid={!!nameError}
         placeholder="≤20 字，不能带半角冒号、括号、花括号"
         onChange={(e) => { setName(e.target.value); setError('') }}
       />
-      {name && nameError && <p className={styles.dialogError}>{nameError}</p>}
+      {nameError && <p className={styles.dialogError}>{nameError}</p>}
 
       {packs.length > 0 && (
         <>

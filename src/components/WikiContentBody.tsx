@@ -30,8 +30,9 @@ export interface WikiContentProps {
     titleSlugMap?: Record<string, string>
     /** 页面 slug，用于从 DB 加载 _assets/ 图片 base64 */
     slug?: string
-    /** 跳过 DOMPurify 净化（用于启用了 JS 的页面） */
+    /** 仅允许隔离沙箱执行 JS；正文始终净化。 */
     noSanitize?: boolean
+    sandboxScope?: string
     /**
      * 表情身份：谁的正文就传谁的 user id。
      * 不传（wiki 页面等无主内容）则不解析表情语法。
@@ -55,7 +56,7 @@ type Segment = HtmlSegment | SandboxSegment
  * - 代码块复制按钮
  * - ```sandbox 块：安全模式→代码块，JS 模式→<iframe srcdoc>（组件级隔离，不参与 innerHTML）
  */
-export default function WikiContentBody({ content, format = 'markdown', className, titleSlugMap: propMap, slug, noSanitize, contextUserId, renderMarkdownWithRegistry }: WikiContentProps & { renderMarkdownWithRegistry: typeof MarkdownRenderer }) {
+export default function WikiContentBody({ content, format = 'markdown', className, titleSlugMap: propMap, slug, noSanitize, sandboxScope, contextUserId, renderMarkdownWithRegistry }: WikiContentProps & { renderMarkdownWithRegistry: typeof MarkdownRenderer }) {
     const ref = useRef<HTMLDivElement>(null)
     // 表情库 / 用户名白名单就绪后重渲染
     const ctxVersion = useContentContextVersion()
@@ -100,7 +101,7 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
 
     // 完整 HTML（不含 sandbox 替换），用于 details 状态追踪依赖
     const html = useMemo(() => {
-        const shouldSanitize = !noSanitize
+        const shouldSanitize = true
         const rawHtml =
             format === 'markdown' || (format !== 'html' && !looksLikeHtml(content))
                 ? renderMarkdownWithRegistry(content, liveRegistry, { highlight: true, texmath: true, anchor: true, emojiContextUserId: contextUserId ?? null }, shouldSanitize)
@@ -119,7 +120,17 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
     }, [content, format, effectiveMap, basePath, assetMap, noSanitize, contextUserId, ctxVersion, liveRegistry, renderMarkdownWithRegistry])
 
     // 分割 HTML，将 .js-sandbox 占位分离为独立片段
-    const segments: Segment[] = useMemo(() => splitHtml(html), [html])
+    const segments: Segment[] = useMemo(() => {
+        if (noSanitize && sandboxScope) {
+            const legacy = renderMarkdownWithRegistry(content, liveRegistry, { highlight: true, texmath: true, anchor: true, emojiContextUserId: contextUserId ?? null }, false)
+            // Older articles could run raw HTML outside a sandbox fence. Keep them
+            // working by isolating the whole rendered document, never the host.
+            if (/<script\b|\son[a-z]+\s*=|<iframe\b/i.test(legacy)) {
+                return [{type:'sandbox',id:'legacy',payload:legacy}]
+            }
+        }
+        return splitHtml(html)
+    }, [html,noSanitize,sandboxScope,content,liveRegistry,contextUserId,renderMarkdownWithRegistry])
 
     useEffect(() => {
         const root = ref.current
@@ -175,7 +186,7 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
             <div ref={ref} className={className}>
                 {segments.map((seg) =>
                     seg.type === 'sandbox'
-                        ? <SandboxBox key={seg.id} content={seg.payload} noSanitize={!!noSanitize} />
+                        ? <SandboxBox key={seg.id} content={seg.payload} noSanitize={!!noSanitize} scope={sandboxScope ? sandboxScope+':'+seg.id.split(':')[0] : undefined} />
                         : <div key={seg.id} dangerouslySetInnerHTML={{ __html: seg.content }} />
                 )}
             </div>
@@ -229,8 +240,8 @@ function splitHtml(html: string): Segment[] {
         // sandbox 片段
         parts.push({
             type: 'sandbox',
-            id: `sb-${match[1]}`,
-            payload: decodeURIComponent(match[1]),
+            id: `sb-${parts.length}:${match[1]}`,
+            payload: (()=>{try{return decodeURIComponent(match[1])}catch{return match[1]}})(),
         })
         lastIndex = match.index + match[0].length
     }

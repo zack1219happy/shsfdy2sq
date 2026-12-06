@@ -12,6 +12,7 @@ import {
   getNotificationTarget,
   isModerationNotificationType,
 } from '@/lib/notification-text'
+import { desktopBridge } from '@/lib/useBrowserNotifications'
 import FaIcon from '@/components/FaIcon'
 import { UserName } from '@/components/UserName'
 import { showWarningToast } from '@/lib/toast'
@@ -28,6 +29,7 @@ function subscribePermissionChange(callback: () => void) {
 }
 
 function notificationPermission() {
+  if (desktopBridge()?.showNotification) return 'granted'
   return typeof window !== 'undefined' && 'Notification' in window ? window.Notification.permission : 'unsupported'
 }
 

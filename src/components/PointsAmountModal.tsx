@@ -1,5 +1,8 @@
 'use client'
 
+import { integerError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import pointsStyles from '@/styles/points.module.css'
@@ -35,7 +38,9 @@ export default function PointsAmountModal({
     initialAmount, busyLabel, confirmLabel, successText, fallbackError,
     onSubmit, onSuccess,
 }: PointsAmountModalProps) {
-    const [amount, setAmount] = useState(initialAmount)
+    const [draft, setDraft] = useState(String(initialAmount))
+    const amount = Number(draft)
+    const amountError = integerError(draft,1,maxAmount)
     const [custom, setCustom] = useState(false)
     const [submitting, setSubmitting] = useState(false)
     const [result, setResult] = useState<{ success: boolean; text: string } | null>(null)
@@ -45,7 +50,7 @@ export default function PointsAmountModal({
     if (prevOpen !== open) {
         setPrevOpen(open)
         if (open) {
-            setAmount(initialAmount)
+            setDraft(String(initialAmount))
             setCustom(false)
             setSubmitting(false)
             setResult(null)
@@ -55,7 +60,7 @@ export default function PointsAmountModal({
     if (!open) return null
 
     const handleSubmit = async () => {
-        if (submitting || amount <= 0) return
+        if (submitting || !!amountError) return
         setSubmitting(true)
         setResult(null)
         try {
@@ -88,7 +93,7 @@ export default function PointsAmountModal({
                         <button
                             key={v}
                             className={`${pointsStyles.awardPreset} ${!custom && amount === v ? pointsStyles.awardPresetActive : ''}`}
-                            onClick={() => { setAmount(v); setCustom(false) }}
+                            onClick={() => { setDraft(String(v)); setCustom(false) }}
                         >
                             {v} 分
                         </button>
@@ -96,7 +101,7 @@ export default function PointsAmountModal({
                     {allowCustom && (
                         <button
                             className={`${pointsStyles.awardPreset} ${custom ? pointsStyles.awardPresetActive : ''}`}
-                            onClick={() => { setCustom(true); setAmount(0) }}
+                            onClick={() => { setCustom(true); setDraft('') }}
                         >
                             自定义
                         </button>
@@ -108,22 +113,23 @@ export default function PointsAmountModal({
                     <div className={pointsStyles.awardField}>
                         <label>积分数量</label>
                         <input
-                            type="number"
-                            min={1}
-                            max={maxAmount}
-                            value={allowCustom ? amount || '' : amount}
-                            onChange={(e) => setAmount(Number(e.target.value) || 0)}
+                            type="text"
+                            inputMode="numeric"
+                            value={draft}
+                            onChange={(e) => setDraft(e.target.value)}
+                            {...invalidField(amountError)}
                             autoFocus={allowCustom}
                         />
+                        <FieldError error={amountError} />
                     </div>
                 )}
 
                 <button
                     className={pointsStyles.awardSubmit}
                     onClick={handleSubmit}
-                    disabled={submitting || amount <= 0}
+                    disabled={submitting || !!amountError}
                 >
-                    {submitting ? busyLabel : confirmLabel(amount)}
+                    {submitting ? busyLabel : amountError ? '请输入有效积分数量' : confirmLabel(amount)}
                 </button>
                 {result && (
                     <div className={`${pointsStyles.awardResult} ${result.success ? pointsStyles.awardSuccess : pointsStyles.awardError}`}>

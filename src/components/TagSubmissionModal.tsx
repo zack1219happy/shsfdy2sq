@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, integerError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useCallback, useState } from 'react'
 import { submitTagSubmission } from '@/lib/api/shop'
 import { tagStyle } from '@/lib/tag-style'
@@ -19,7 +22,10 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
 
+  const valueError=textError(value,7,'标签文字')
+  const priceError=integerError(price,1)
   const handleSubmit = useCallback(async () => {
+    if (submitting || valueError || priceError) return
     setError(null)
     const trimmed = value.trim()
     if (!trimmed) {
@@ -49,7 +55,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
       setError(e instanceof Error ? e.message : '提交失败')
       setSubmitting(false)
     }
-  }, [value, price, tagColor])
+  }, [value, price, tagColor, submitting, valueError, priceError])
 
   return (
     <div className={forumStyles.modalOverlay} onClick={() => { if (!submitting && !done) onClose() }}>
@@ -95,6 +101,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
               <input
                 type="text"
                 value={value}
+                {...invalidField(valueError)}
                 onChange={(e) => setValue(e.target.value)}
                 placeholder="例如：常年睡不醒"
                 style={{
@@ -109,6 +116,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
                   outline: 'none',
                 }}
               />
+              <FieldError error={valueError} />
             </div>
 
             {/* 价格 */}
@@ -117,9 +125,9 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
                 价格（积分）
               </label>
               <input
-                type="number"
-                min={1}
-                step={1}
+                type="text"
+                inputMode="numeric"
+                {...invalidField(priceError)}
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 placeholder="例如：200"
@@ -135,6 +143,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
                   outline: 'none',
                 }}
               />
+              <FieldError error={priceError} />
             </div>
 
             {/* 颜色 */}
@@ -189,7 +198,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
               <button className={`${forumStyles.btn} ${forumStyles.btnOutline}`} onClick={onClose} disabled={submitting}>
                 取消
               </button>
-              <button className={`${forumStyles.btn} ${forumStyles.btnPrimary}`} onClick={handleSubmit} disabled={submitting}>
+              <button className={`${forumStyles.btn} ${forumStyles.btnPrimary}`} onClick={handleSubmit} disabled={submitting || !!valueError || !!priceError}>
                 {submitting ? '提交中…' : '提交审核'}
               </button>
             </div>

@@ -26,7 +26,7 @@ function within(root, file) {
   return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep));
 }
 
-function createServer(staticDir) {
+function createServer(staticDir, serveResource) {
   const root = fs.realpathSync(staticDir);
   return http.createServer(async (req, res) => {
     const reply = (status, body) => {
@@ -48,6 +48,10 @@ function createServer(staticDir) {
     }
     if (pathname === '/shsfdy2sq' || pathname.startsWith('/shsfdy2sq/')) {
       pathname = pathname.slice('/shsfdy2sq'.length) || '/';
+    }
+    if (serveResource) {
+      try { if (await serveResource(req, res, pathname)) return; }
+      catch { if (!res.headersSent) reply(500, 'Internal Server Error'); else res.destroy(); return; }
     }
     async function resolveFile(candidate) {
       if (!within(root, candidate)) return null;

@@ -1,5 +1,8 @@
 'use client'
 
+import { textError, invalidField } from '@/lib/form-validation'
+import FieldError from '@/components/FieldError'
+
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -152,8 +155,9 @@ export default function ForumPostPage() {
         clearEditDraft()
     }
 
+    const titleError = textError(editTitle,100,'标题')
     const submitEdit = async () => {
-        if (!post || !editTitle.trim() || !editContent.trim() || submitting) return
+        if (!post || titleError || !editContent.trim() || submitting) return
         setSubmitting(true)
         try {
             await updateForumPost(post.id, editTitle.trim(), editContent.trim(), editExcludedIds, editAgentVisible)
@@ -176,14 +180,14 @@ export default function ForumPostPage() {
         <>
             <PostDetailShell
                 title={editing ? (
-                    <input
+                    <div className="validated-field"><input
                         className={styles.titleInput}
                         type="text"
                         value={editTitle}
                         onChange={(e) => setEditTitle(e.target.value)}
-                        maxLength={100}
+                        {...invalidField(titleError)}
                         autoFocus
-                    />
+                    /><FieldError error={titleError} /></div>
                 ) : (
                     <h1 className={pd.detailTitle} dangerouslySetInnerHTML={{ __html: renderMarkdown(post.title) }} />
                 )}
@@ -226,7 +230,7 @@ export default function ForumPostPage() {
                         </div>
                         <div className={styles.formActions}>
                             <button className={`${styles.btn} ${styles.btnOutline}`} onClick={cancelEdit}>取消</button>
-                            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={submitEdit} disabled={submitting}>
+                            <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={submitEdit} disabled={submitting || !!titleError || !editContent.trim()}>
                                 {submitting ? '保存中&hellip;' : '保存'}
                             </button>
                         </div>
