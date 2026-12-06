@@ -6,6 +6,7 @@ const path = require('path');
 const { createServer, listen } = require('./static-server');
 const { createOfflineStore } = require('./offline-store');
 const { createAssetStore } = require('./offline-assets');
+const { preparePortableData, finishPortableSetup, rememberDirectory } = require('./portable-data');
 
 let tray;
 let quitting = false;
@@ -104,7 +105,13 @@ app.on('before-quit', () => { quitting = true; });
 // -------------------------------------------------
 // 启动
 // -------------------------------------------------
-if (!app.requestSingleInstanceLock()) {
+let portableData;
+let startupError;
+try { portableData = preparePortableData(app); } catch (err) { startupError = err; }
+if (startupError) {
+  dialog.showErrorBox('无法初始化便携数据', startupError.message);
+  app.quit();
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
@@ -120,11 +127,18 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(null);
 
     try {
+      if (portableData?.setup) {
+        try { await finishPortableSetup(portableData, dialog); }
+        catch (err) { dialog.showErrorBox('便携数据配置失败', err.message + '\n原数据未删除，请检查目录权限后重新启动。'); }
+        app.quit();
+        return;
+      }
       offlineStore = createOfflineStore(app.getPath('userData'));
       assetStore = createAssetStore(app.getPath('userData'));
       assetStore.setEnabled((await offlineStore.read().catch(err=>{console.error('Offline data unavailable',err);return {enabled:false}})).enabled);
       const server = createServer(STATIC_DIR, (req,res,pathname) => assetStore.serve(req,res,pathname));
-      const port = await listen(server, PORT);
+      // Keep the same storage origin for portable profiles across computers.
+      const port = await listen(server, PORT, portableData ? 1 : 10);
       if (process.platform === 'win32') app.setAppUserModelId('shsfdy2sq');
       createWindow(port);
       try {
@@ -132,6 +146,24 @@ if (!app.requestSingleInstanceLock()) {
         tray.setToolTip('二旦社区');
         tray.setContextMenu(Menu.buildFromTemplate([
           { label: '打开二旦社区', click: () => reveal(mainWindow) },
+          { label: '打开数据目录', click: () => { void shell.openPath(app.getPath('userData')); } },
+          ...(portableData ? [{ label: '更改便携数据目录…', click: async () => {
+            const answer = await dialog.showMessageBox({
+              type: 'question', title: '更改便携数据目录', message: '退出程序并在下次启动时选择目录？',
+              detail: '旧数据不会被删除；请保存正在编辑的内容。', buttons: ['退出并更改', '取消'], defaultId: 1, cancelId: 1,
+            });
+            if (answer.response !== 0) return;
+            try { rememberDirectory(portableData, portableData.target, true); app.quit(); }
+            catch (err) { dialog.showErrorBox('无法保存目录设置', err.message); }
+          } }, { label: '备份便携数据…', click: async () => {
+            const answer = await dialog.showMessageBox({
+              type: 'question', title: '备份便携数据', message: '退出程序并在下次启动时选择备份目录？',
+              detail: '请先保存正在编辑的内容。备份包含离线资料和个人设置，可能包含登录信息。', buttons: ['退出并备份', '取消'], defaultId: 1, cancelId: 1,
+            });
+            if (answer.response !== 0) return;
+            try { rememberDirectory(portableData, portableData.target, false, true); app.quit(); }
+            catch (err) { dialog.showErrorBox('无法保存备份请求', err.message); }
+          } }] : []),
           { label: '退出程序', click: () => app.quit() },
         ]));
         tray.on('click', () => reveal(mainWindow));

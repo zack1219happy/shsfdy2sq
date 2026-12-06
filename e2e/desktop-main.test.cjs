@@ -13,7 +13,7 @@ function start(locked) {
   const electron = { app, BrowserWindow: { getAllWindows: () => [win] }, Menu: {}, ipcMain: { handle() {} }, shell: {}, dialog: {} };
   const filename = path.resolve(__dirname, '../electron/main.js');
   const source = fs.readFileSync(filename, 'utf8');
-  vm.runInNewContext(source, { require: name => name === 'electron' ? electron : name === './static-server' || name === './offline-store' || name === './offline-assets' ? {} : require(name), __dirname: path.dirname(filename), console });
+  vm.runInNewContext(source, { require: name => name === 'electron' ? electron : name === './static-server' || name === './offline-store' || name === './offline-assets' ? {} : name === './portable-data' ? {preparePortableData:()=>null} : require(name), __dirname: path.dirname(filename), console });
   return { events, handlers };
 }
 
@@ -56,7 +56,7 @@ test('关闭窗口隐藏至托盘，通知唤醒窗口，退出时允许销毁',
   let win;
   const electron = { app, BrowserWindow: class extends Win { constructor() { super(); win = this; } static getAllWindows() { return [win]; } }, Tray, Notification, Menu: { setApplicationMenu() {}, buildFromTemplate: v => v }, ipcMain: { handle: (name, fn) => { ipc[name] = fn; } }, shell: {}, dialog: {} };
   const filename = path.resolve(__dirname, '../electron/main.js');
-  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { require: name => name === 'electron' ? electron : name === './static-server' ? { createServer: () => ({}), listen: async () => 3456 } : name === './offline-store' ? { createOfflineStore: () => ({read: async () => ({enabled:false})}) } : name === './offline-assets' ? {createAssetStore:()=>({setEnabled(){}})} : require(name), __dirname: path.dirname(filename), console, process: { platform: 'linux' }, URL });
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { require: name => name === 'electron' ? electron : name === './static-server' ? { createServer: () => ({}), listen: async () => 3456 } : name === './offline-store' ? { createOfflineStore: () => ({read: async () => ({enabled:false})}) } : name === './offline-assets' ? {createAssetStore:()=>({setEnabled(){}})} : name === './portable-data' ? {preparePortableData:()=>null} : require(name), __dirname: path.dirname(filename), console, process: { platform: 'linux' }, URL });
   await ready();
   let prevented = false;
   windowEvents.close({ preventDefault: () => { prevented = true; } });
@@ -67,7 +67,7 @@ test('关闭窗口隐藏至托盘，通知唤醒窗口，退出时允许销毁',
   assert.equal(win.visible, true);
   assert.ok(events.includes('http://localhost:3456/dm?conv=test'));
   trayEvents.click();
-  menu[1].click();
+  menu.find(item => item.label === '退出程序').click();
   prevented = false;
   windowEvents.close({ preventDefault: () => { prevented = true; } });
   assert.equal(prevented, false);
