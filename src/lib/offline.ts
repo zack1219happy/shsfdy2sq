@@ -3,6 +3,8 @@
 import { canonicalResourceUrl, attachmentToken, isProjectResource, collectResources, downloadResource, emptyResources, type ResourceSpec, type ResourceEntry, type ResourceStatus } from './offline-resources'
 
 // This store contains only the server's common-public snapshot. No general RPC caching.
+// Snapshot rows mirror heterogeneous JSON RPC responses; each adapter selects its own fields.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>
 export const offlineSections = ['users','profiles','posts','articles','wiki','wishes','comments','categories','tags'] as const
 export type Snapshot = { version: 1; syncedAt: string } & Record<typeof offlineSections[number], Row[]> & { emojiLibraries?:Row[]; wikiAssets?:Row[]; fileStatuses?:Row[]; collections?:Row[]; pinyinInitials?:Row[] }

@@ -39,6 +39,8 @@ export default function AppearancePage() {
   // 自定义 tag 输入
   const [customTagText, setCustomTagText] = useState('')
   const [editingCustomTag, setEditingCustomTag] = useState(false)
+  const [tagBeforeEdit,setTagBeforeEdit] = useState(customTagText)
+  const [customTagSaveError,setCustomTagSaveError] = useState('')
 
   // 操作状态
   const [saving, setSaving] = useState(false)
@@ -196,8 +198,6 @@ export default function AppearancePage() {
   }, [saving, customTagText, currentTags, tagColorMap, customGrayColor])
 
   // 自定义 tag — 双击编辑
-  const [tagBeforeEdit,setTagBeforeEdit] = useState(customTagText)
-  const [customTagSaveError,setCustomTagSaveError] = useState('')
   const handleCustomTagStartEdit = useCallback(() => {
     setTagBeforeEdit(customTagText)
     setCustomTagSaveError('')

@@ -17,6 +17,15 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   {
+    // Node test harnesses use CommonJS to stub Electron and VM modules.
+    files: ['e2e/**/*.test.cjs', 'supabase/functions/**/*.test.cjs', 'supabase/functions/**/test.cjs'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    files: ['e2e/desktop-main.test.cjs'],
+    rules: { '@typescript-eslint/no-this-alias': 'off' },
+  },
+  {
     files: ['build_scripts/**/*.js', 'electron/**/*.js', 'notify.js', 'playwright.config.js'],
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },

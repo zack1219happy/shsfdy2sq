@@ -1,15 +1,15 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { offlineBridge } from '@/lib/offline'
 import Link from 'next/link'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faUser, faHome, faCoins, faGift, faPalette, faLaughBeam, faCog, faDownload } from '@fortawesome/free-solid-svg-icons'
 import styles from '@/styles/filepad.module.css'
 
+const subscribeDesktop = () => () => {}
 export default function UserFilePad() {
-  const [desktop, setDesktop] = useState(false)
-  useEffect(() => setDesktop(!!offlineBridge()), [])
+  const desktop = useSyncExternalStore(subscribeDesktop, () => !!offlineBridge(), () => false)
   return (
     <>
       <div className={styles.titleRow}>

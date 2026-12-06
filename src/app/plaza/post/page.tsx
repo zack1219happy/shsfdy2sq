@@ -75,17 +75,22 @@ export default function PlazaArticlePage() {
     const [showAwardModal, setShowAwardModal] = useState(false)
     const [showTipModal, setShowTipModal] = useState(false)
 
-    useEffect(() => {
-        if (!slug) return
-        let active = true
+    const [previousSlug, setPreviousSlug] = useState(slug)
+    if (previousSlug !== slug) {
+        setPreviousSlug(slug)
         setJsMode(null)
         setShowDialog(false)
         setArticle(null)
+        setLoading(true)
+        setError(null)
+        setNavigation(null)
+    }
+
+    useEffect(() => {
+        if (!slug) return
+        let active = true
         ;(async () => {
             try {
-                setLoading(true)
-                setError(null)
-                setNavigation(null)
                 const [a, s] = await Promise.all([
                     fetchPlazaArticle(slug),
                     getSession(),

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { getOfflineState, subscribeOffline, loadOffline, offlineBridge, setOfflineEnabled, syncOffline } from '@/lib/offline'
 import { formatBytes } from '@/lib/api/files'
 import FaIcon from '@/components/FaIcon'
@@ -15,19 +15,18 @@ const resourceTypes = [
   ['image',faImage,'正文图片'],['emoji',faLaughBeam,'表情包'],['attachment',faPaperclip,'附件'],
 ] as const
 
+const subscribeDesktop = () => () => {}
+const serverState = getOfflineState()
+function subscribeConnection(fn: () => void) {
+  window.addEventListener('online', fn)
+  window.addEventListener('offline', fn)
+  return () => { window.removeEventListener('online', fn); window.removeEventListener('offline', fn) }
+}
 export default function OfflinePage() {
-  const [state,setState]=useState(getOfflineState)
-  const [desktop,setDesktop]=useState(false)
-  const [online,setOnline]=useState(true)
-  useEffect(()=>{
-    setDesktop(!!offlineBridge())
-    const unsubscribe=subscribeOffline(()=>setState(getOfflineState()))
-    void loadOffline().then(()=>setState(getOfflineState()))
-    const connection=()=>setOnline(navigator.onLine)
-    connection()
-    window.addEventListener('online',connection);window.addEventListener('offline',connection)
-    return ()=>{unsubscribe();window.removeEventListener('online',connection);window.removeEventListener('offline',connection)}
-  },[])
+  const state = useSyncExternalStore(subscribeOffline, getOfflineState, () => serverState)
+  const desktop = useSyncExternalStore(subscribeDesktop, () => !!offlineBridge(), () => false)
+  const online = useSyncExternalStore(subscribeConnection, () => navigator.onLine, () => true)
+  useEffect(() => { void loadOffline() }, [])
   const snapshot=state.snapshot
   const resourceBytes=state.resources.entries.reduce((n,r)=>n+r.size,0)
   const textBytes=useMemo(()=>snapshot?new TextEncoder().encode(JSON.stringify(snapshot)).length:0,[snapshot])
