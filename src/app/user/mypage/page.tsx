@@ -251,10 +251,21 @@ function UserMypage() {
         p?.catch(() => setError('加载失败，请重试')).finally(() => setTabLoading(false))
     }, [profile, session, privacy, followState, posts.length, benben.length, articles.length, following.length, followers.length, loadPosts, loadBenben, loadArticles, loadFollows])
 
+    const privacyPending = useRef(new Set<keyof PrivacySettings>())
     const togglePrivacy = useCallback(async (section: keyof PrivacySettings) => {
-        const next = nextPrivacyLevel(privacy[section])
+        if(privacyPending.current.has(section)) return
+        privacyPending.current.add(section)
+        const previous=privacy[section]
+        const next = nextPrivacyLevel(previous)
         setPrivacy(prev => ({ ...prev, [section]: next }))
-        await supabase.rpc('update_privacy', { p_section: section, p_level: next })
+        try {
+            const {data,error}=await supabase.rpc('update_privacy', { p_section: section, p_level: next })
+            if(error) throw error
+            if(data?.success!==true) throw new Error(data?.message || '修改失败')
+        } catch(e) {
+            setPrivacy(prev=>({...prev,[section]:previous}))
+            showWarningToast((e as {message?:string})?.message || '隐私设置修改失败')
+        } finally {privacyPending.current.delete(section)}
     }, [privacy])
 
     const handleFollowToggle = useCallback(async () => {

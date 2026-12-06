@@ -11,7 +11,7 @@ export class SandboxApiError extends Error {
 }
 function fail(code:string,message:string):never { throw new SandboxApiError(code,message) }
 function integer(v:unknown,min:number) { return typeof v==='number' && Number.isSafeInteger(v) && v>=min && v<=2147483647 }
-function string(v:unknown,max:number) { return typeof v==='string' && v.length<=max }
+function string(v:unknown,max:number) { return typeof v==='string' && Array.from(v).length<=max }
 /** Only explicitly listed article-scoped capabilities. Never accept a caller-supplied article or user ID. */
 export async function callSandboxApi(articleId:string, method:unknown, args:unknown, expectedUserId:string) {
   if(!Array.isArray(args))fail('INVALID_ARGUMENT','参数格式错误')

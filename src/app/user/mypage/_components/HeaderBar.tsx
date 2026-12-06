@@ -55,8 +55,9 @@ export function HeaderBar({
         setSaveError('')
         try {
             const trimmed=mottoDraft.trim()
-            const {error}=await supabase.rpc('update_motto',{p_motto:trimmed})
+            const {data,error}=await supabase.rpc('update_motto',{p_motto:trimmed})
             if(error) throw error
+            if(data?.success!==true) throw new Error(data?.message || '保存失败')
             setMotto(trimmed)
             setEditingMotto(false)
         } catch(e) {

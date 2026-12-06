@@ -124,6 +124,8 @@ function BioSection({ isSelf, bio: initialBio }: { isSelf: boolean; bio: string 
     const [bio, setBio] = useState(initialBio)
     const [editing, setEditing] = useState(false)
     const [draftBio, setDraftBio] = useState(initialBio)
+    const [savingBio,setSavingBio] = useState(false)
+    const [bioError,setBioError] = useState('')
     const [prevBio, setPrevBio] = useState(initialBio)
 
     // 渲染期调整，避免在 effect 中同步 setState
@@ -135,14 +137,24 @@ function BioSection({ isSelf, bio: initialBio }: { isSelf: boolean; bio: string 
 
     const handleStartEdit = useCallback(() => {
         setDraftBio(bio)
+        setBioError('')
         setEditing(true)
     }, [bio])
 
     const handleSave = useCallback(async () => {
-        setBio(draftBio)
-        setEditing(false)
-        await supabase.rpc('update_bio', { p_bio: draftBio })
-    }, [draftBio])
+        if (savingBio) return
+        setSavingBio(true)
+        setBioError('')
+        try {
+            const {data,error}=await supabase.rpc('update_bio', { p_bio: draftBio })
+            if(error) throw error
+            if(data?.success!==true) throw new Error(data?.message || '保存失败')
+            setBio(draftBio)
+            setEditing(false)
+        } catch(e) {
+            setBioError((e as {message?:string})?.message || '保存失败')
+        } finally {setSavingBio(false)}
+    }, [draftBio,savingBio])
 
     const handleCancel = useCallback(() => {
         setDraftBio(bio)
@@ -157,18 +169,19 @@ function BioSection({ isSelf, bio: initialBio }: { isSelf: boolean; bio: string 
                         <FaIcon name="pen" /> 自我介绍
                     </h3>
                     <div className={styles.bioEditActions}>
-                        <button className={styles.saveBtn} onClick={handleSave}>
+                        <button className={styles.saveBtn} onClick={handleSave} disabled={savingBio}>
                             <FaIcon name="check" /> 保存
                         </button>
-                        <button className={styles.cancelBtn} onClick={handleCancel}>
+                        <button className={styles.cancelBtn} onClick={handleCancel} disabled={savingBio}>
                             <FaIcon name="times" /> 取消
                         </button>
                     </div>
                 </div>
+                {bioError && <p className="field-validation-error" role="alert">{bioError}</p>}
                 <div className={styles.editorWrapper}>
                     <MarkdownEditor
                         value={draftBio}
-                        onChange={setDraftBio}
+                        onChange={v=>{setDraftBio(v);setBioError('')}}
                         config={{ preview: true, fullScreen: false }}
                     />
                 </div>

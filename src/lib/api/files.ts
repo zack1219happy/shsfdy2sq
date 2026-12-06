@@ -86,22 +86,25 @@ export async function uploadUserFile(file: File): Promise<FinalizeResponse> {
     .uploadToSignedUrl(prepared.storagePath, prepared.token, file)
   if (uploadError) throw new Error('文件上传失败：' + uploadError.message)
 
-  const { data: finalized, error: finalizeError } = await supabase.functions.invoke<FinalizeResponse>(
-    'file-gateway',
-    {
-      body: {
-        action: 'finalize',
-        fileId: prepared.fileId,
-        storagePath: prepared.storagePath,
-        originalName: file.name,
-        mimeType: file.type || 'application/octet-stream',
-      },
-    },
-  )
-  if (finalizeError || !finalized) {
-    throw await gatewayError(finalizeError, '完成文件登记失败')
+  const body = {
+    action: 'finalize',
+    fileId: prepared.fileId,
+    storagePath: prepared.storagePath,
+    originalName: file.name,
+    mimeType: file.type || 'application/octet-stream',
   }
-  return finalized
+  // The server uses fileId as the idempotency key. A lost response must
+  // retry registration, not replace the object with a second upload.
+  let result = await supabase.functions.invoke<FinalizeResponse>('file-gateway', { body })
+  const context = result.error && 'context' in result.error ? result.error.context : undefined
+  if ((!result.data || result.error) && navigator.onLine &&
+      (!(context instanceof Response) || context.status >= 500)) {
+    result = await supabase.functions.invoke<FinalizeResponse>('file-gateway', { body })
+  }
+  if (result.error || !result.data) {
+    throw await gatewayError(result.error, '完成文件登记失败')
+  }
+  return result.data
 }
 
 export async function getFileLinkStatuses(tokens: string[]): Promise<Map<string, { status: string; expires_at: string | null }>> {
