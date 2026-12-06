@@ -85,7 +85,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Installer archive check failed" }
           $entries = & $seven l $file
           if ($LASTEXITCODE -ne 0 -or !($entries -match 'app-64\.7z')) { throw "Installer payload missing" }
-          node -e "const a=require('@electron/asar'); const p='release/v'+process.env.VERSION+'/win-unpacked/resources/app.asar'; if(JSON.parse(a.extractFile(p,'package.json')).version!==process.env.VERSION)throw Error('version mismatch'); for(const f of ['electron/main.js','electron/portable-data.js','out/user/offline/index.html'])if(!a.extractFile(p,f).length)throw Error(f)"
+          node -e "const a=require('@electron/asar'),path=require('node:path'); const p=path.join('release','v'+process.env.VERSION,'win-unpacked','resources','app.asar'); if(JSON.parse(a.extractFile(p,'package.json')).version!==process.env.VERSION)throw Error('version mismatch'); for(const f of ['electron/main.js','electron/portable-data.js','out/user/offline/index.html'])if(!a.extractFile(p,path.join(...f.split('/'))).length)throw Error(f)"
           if ($LASTEXITCODE -ne 0) { throw "Application verification failed" }
           $dest = "release/shangzhongerdan-community-$env:VERSION-win_x64-setup.exe"
           Copy-Item -LiteralPath $file -Destination $dest
