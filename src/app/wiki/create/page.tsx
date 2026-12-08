@@ -11,6 +11,7 @@ import FaIcon from '@/components/FaIcon'
 import { getSession, tryRestoreSessionFromAuth } from '@/lib/auth'
 import { submitPageRequest, fetchAllWikiPages, type WikiPageNav } from '@/lib/wiki-api'
 import { registry, titleSlugMap as staticTitleMap } from '@/data/person-registry'
+import { knownTeacherPage } from '@/lib/person-paths'
 import { showWarningToast } from '@/lib/toast'
 import styles from '@/styles/wiki-create.module.css'
 import forumStyles from '@/styles/forum.module.css'
@@ -27,7 +28,7 @@ function buildPersonNameMap(): Record<string, string> {
     map[s.name] = s.newSlug       // "陈文一" → "people/cwy"
   }
   for (const t of registry.teachers ?? []) {
-    map[t.name] = 'people/teachers'  // 教师无独立页面，指向教师列表页
+    map[t.name] = knownTeacherPage(t.initials) ?? 'people/teachers'
   }
   return map
 }

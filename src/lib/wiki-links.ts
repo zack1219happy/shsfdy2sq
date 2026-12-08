@@ -1,3 +1,5 @@
+import { canonicalPersonSlug } from './person-paths'
+
 /**
  * wiki-links.ts — [[Wiki 链接]] 目标解析
  *
@@ -64,7 +66,7 @@ export function buildWikiLinkIndex(source: TitleSlugSource): WikiLinkIndex {
   const entries: [string, string][] =
     source instanceof Map ? [...source.entries()] : Object.entries(source)
 
-  const slugs = [...new Set(entries.map(([, slug]) => normalizeSlug(String(slug))).filter(Boolean))]
+  const slugs = [...new Set(entries.map(([, slug]) => canonicalPersonSlug(normalizeSlug(String(slug)))).filter(Boolean))]
     .sort((a, b) => a.localeCompare(b, 'en'))
 
   const bySlug = new Map<string, string>()
@@ -80,7 +82,7 @@ export function buildWikiLinkIndex(source: TitleSlugSource): WikiLinkIndex {
   }
 
   for (const [title, rawSlug] of entries) {
-    const slug = normalizeSlug(String(rawSlug))
+    const slug = canonicalPersonSlug(normalizeSlug(String(rawSlug)))
     if (!slug || !title) continue
     if (!titleBySlug.has(slug)) titleBySlug.set(slug, title)
     if (!byTitle.has(title)) byTitle.set(title, slug)
@@ -125,7 +127,7 @@ export function resolveWikiLinkTarget(rawTarget: string, index: WikiLinkIndex): 
 
   // ① 面包屑：整条 slug 路径
   for (const candidate of candidates) {
-    const hit = index.bySlug.get(candidate.toLowerCase())
+    const hit = index.bySlug.get(canonicalPersonSlug(candidate.toLowerCase()))
     if (hit) return hit
   }
 
@@ -232,8 +234,8 @@ export function linkUnregisteredPersonRefs(
         .map((segment, j) => {
           if (j % 2 === 1) return segment
           return segment.replace(ORPHAN_PERSON_RE, (match, type: string, input: string) => {
-            const target = type === 'tch' ? `people/teachers/${input}` : `people/${input}`
-            const slug = index.bySlug.get(target.toLowerCase())
+            const target = type === 'tch' ? `people/teachers/${input}` : canonicalPersonSlug(`people/${input.toLowerCase()}`)
+            const slug = index.bySlug.get(target.toLowerCase()) ?? (type !== 'tch' ? index.bySlug.get(`people/external/${input.toLowerCase()}`) : undefined)
             // 教师没登记、也没建独立页：退到教师索引页，表现和已登记的教师一致
             if (!slug && type !== 'tch') return match
             const pageSlug = slug ?? index.bySlug.get('people/teachers') ?? 'people/teachers'

@@ -5,6 +5,7 @@
  */
 
 import { supabase } from './supabase'
+import { canonicalPersonSlug } from './person-paths'
 
 // ── 类型 ──
 
@@ -77,7 +78,7 @@ export interface RevisionDetail {
 // ── 获取 wiki 页面 ──
 
 export async function fetchWikiPage(slug: string): Promise<WikiPage | null> {
-  const { data, error } = await supabase.rpc('get_wiki_page', { p_slug: slug })
+  const { data, error } = await supabase.rpc('get_wiki_page', { p_slug: canonicalPersonSlug(slug) })
   if (error) throw new Error('获取页面失败: ' + error.message)
   return (data as WikiPage[])?.[0] ?? null
 }

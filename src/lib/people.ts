@@ -39,6 +39,7 @@ export interface PersonRegistry {
 // ============================================================
 
 import { BASE_PATH } from './constants'
+import { canonicalPersonSlug, knownTeacherPage, teacherReferencePath } from './person-paths'
 
 export { getPinyinInitials, loadPinyinInitialsFromDB } from './pinyin-init-db'
 
@@ -89,8 +90,8 @@ export function resolvePerson(
     const entry = matched[0]
     const displayText = entry.initials
     const href = isTeacher
-      ? `${basePath}/wiki/page?slug=people/teachers#${entry.initials}`
-      : `${basePath}/wiki/page?slug=${(entry as PersonEntry).newSlug}`
+      ? `${basePath}/wiki/page?slug=${teacherReferencePath(entry.initials)}`
+      : `${basePath}/wiki/page?slug=${canonicalPersonSlug((entry as PersonEntry).newSlug)}`
     return { displayText, href, entry }
   }
 
@@ -113,7 +114,7 @@ export function resolvePerson(
   const hyphenMatched = entries.filter(e => e.hyphenForm === input)
   if (hyphenMatched.length >= 1) return uniqueMatch(hyphenMatched)
 
-  // ----- 兜底：尝试 oldSlug 尾段匹配（仅学生，教师无独立页面）-----
+  // ----- 兜底：尝试 oldSlug 尾段匹配（仅学生）-----
   if (!isTeacher) {
     const slugTailMatched = (entries as PersonEntry[]).filter(e => {
       const tail = e.oldSlug?.split('/').pop()
@@ -122,6 +123,11 @@ export function resolvePerson(
     if (slugTailMatched.length >= 1) return uniqueMatch(slugTailMatched)
   }
 
+  // Some teachers have a page identified by initials but no full-name registry entry.
+  if (isTeacher) {
+    const slug = knownTeacherPage(input)
+    if (slug) return { displayText: input, href: `${basePath}/wiki/page?slug=${slug}`, entry: null }
+  }
   throw new Error(`未找到${isTeacher ? '教师' : '学生'}：${input}`)
 }
 

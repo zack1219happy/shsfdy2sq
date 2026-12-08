@@ -16,6 +16,8 @@ import {
   faPlus,
 } from '@fortawesome/free-solid-svg-icons'
 import type { NavNode } from '@/lib/navigation'
+import { compareNavNodes } from '@/lib/nav-order'
+import { canonicalPersonSlug } from '@/lib/person-paths'
 import { resolveIcon } from '@/lib/fa-icons'
 import { getSession, tryRestoreSessionFromAuth } from '@/lib/auth'
 import { fetchAllWikiPages } from '@/lib/wiki-api'
@@ -25,54 +27,6 @@ import styles from '@/styles/filepad.module.css'
 
 /** 去掉尾斜杠，用于路径比较 */
 const norm = (p: string) => p.replace(/\/+$/, '') || '/'
-
-/** 从 person registry 构建外班同学 initials 集合 */
-function getExternalInitials(): Set<string> {
-  const set = new Set<string>()
-  for (const s of personRegistry.students || []) {
-    if (s.external === 'true') set.add(s.initials)
-  }
-  return set
-}
-
-/**
- * 在导航树中将外班同学移到「外班同学」子文件夹下
- */
-function groupExternalStudents(tree: NavNode[]): NavNode[] {
-  const externalInitials = getExternalInitials()
-  if (externalInitials.size === 0) return tree
-
-  const peopleFolder = tree.find((n) => n.pathKey === 'people' || n.id === 'people')
-  if (!peopleFolder || !peopleFolder.children) return tree
-
-  const regularKids: NavNode[] = []
-  const externalKids: NavNode[] = []
-
-  for (const child of peopleFolder.children) {
-    if (child.type === 'folder' && child.id === 'teachers') {
-      // 教师文件夹保持原位
-      regularKids.push(child)
-      continue
-    }
-    if (externalInitials.has(child.id) && child.type === 'page') {
-      externalKids.push(child)
-    } else {
-      regularKids.push(child)
-    }
-  }
-
-  if (externalKids.length === 0) return tree
-
-  const externalFolder: NavNode = {
-    id: 'external',
-    title: '外班同学',
-    type: 'folder',
-    children: externalKids,
-  }
-
-  peopleFolder.children = [...regularKids, externalFolder]
-  return tree
-}
 
 /** 从 Supabase 返回的页面列表构建导航树（客户端版） */
 function buildNavTree(pages: { slug: string; title: string; frontmatter: Record<string, unknown> }[]): NavNode[] {
@@ -130,20 +84,9 @@ function buildNavTree(pages: { slug: string; title: string; frontmatter: Record<
     }
   }
 
-  // 排序
+  // 首页保持首位，其余同级节点先文件夹，再按标识排序。
   const rootList = childrenMap.get('') || []
-  for (const [, list] of childrenMap) {
-    list.sort((a, b) => {
-      if (a.id === 'home') return -1
-      if (b.id === 'home') return 1
-      return a.id.localeCompare(b.id)
-    })
-  }
-  rootList.sort((a, b) => {
-    if (a.id === 'home') return -1
-    if (b.id === 'home') return 1
-    return a.id.localeCompare(b.id)
-  })
+  for (const list of childrenMap.values()) list.sort(compareNavNodes)
 
   return rootList
 }
@@ -170,11 +113,10 @@ export default function WikiFilePad() {
       .catch(() => setPages([]))
   }, [])
 
-  // 构建导航树，并对人物分组
+  // 直接使用数据库里的实际目录，不再构造虚拟外班分组
   const tree = useMemo(() => {
     if (!pages) return [] as NavNode[]
-    const raw = buildNavTree(pages)
-    return groupExternalStudents(raw)
+    return buildNavTree(pages)
   }, [pages])
 
   const toggle = useCallback((key: string) => {
@@ -252,7 +194,7 @@ function TreeNodes({
 
         if (node.type === 'folder') {
           const open = expanded.has(key)
-          const folderIconDef = node.icon ? resolveIcon(node.icon) : null
+          const folderIconDef = depth === 0 && node.icon ? resolveIcon(node.icon) : null
           return (
             <div key={key}>
               <Link
@@ -336,7 +278,7 @@ function AutoExpandWatcher({
   useEffect(() => {
     let slug = ''
     if (pathname.startsWith('/wiki/page')) {
-      slug = searchParams.get('slug') || ''
+      slug = canonicalPersonSlug(searchParams.get('slug') || '')
     } else if (pathname.startsWith('/wiki/')) {
       slug = pathname.replace(/^\/wiki\//, '')
       if (slug === 'wiki' || slug === 'page') slug = 'home'

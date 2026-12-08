@@ -7,6 +7,7 @@ import { renderMarkdown, renderAttributesFromFrontmatter } from '@/lib/markdown'
 import { resolveTextHtml } from '@/lib/people'
 import { usePersonRegistry } from '@/lib/person-registry-source'
 import { BASE_PATH } from '@/lib/constants'
+import { canonicalPersonSlug } from '@/lib/person-paths'
 import WikiContent from '@/components/WikiContent'
 import Breadcrumb from '@/components/Breadcrumb'
 import TableOfContents from '@/components/TableOfContents'
@@ -44,7 +45,7 @@ function buildBreadcrumbs(slugPath: string): NavNode[] {
   for (const seg of segments) {
     if (seg === 'home' && segments.length === 1) continue
     path = path ? `${path}/${seg}` : seg
-    crumbs.push({ id: seg, title: seg, type: 'page', pathKey: `page?slug=${path}` })
+    crumbs.push({ id: seg, title: path === 'people' ? '人物' : path === 'people/external' ? '外班同学' : path === 'people/teachers' ? '教师' : seg, type: 'page', pathKey: `page?slug=${path}` })
   }
   return crumbs
 }
@@ -89,7 +90,7 @@ function NotFoundState() {
 
 function WikiPageBySlug() {
   const searchParams = useSearchParams()
-  const slug = searchParams.get('slug') || ''
+  const slug = canonicalPersonSlug(searchParams.get('slug') || '')
   const [page, setPage] = useState<WikiPage | null | 'loading'>('loading')
   // 注册表运行时刷新：标题里的 [stu:x] 按最新数据解析
   const liveRegistry = usePersonRegistry()

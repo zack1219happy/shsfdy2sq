@@ -3,6 +3,7 @@ import path from 'path'
 import matter from 'gray-matter'
 import { loadRegistry } from './people-server'
 import { resolveText } from './people'
+import { compareNavNodes } from './nav-order'
 import { createClient } from '@supabase/supabase-js'
 
 // ── Supabase 客户端（构建时可用的轻量实例）──
@@ -173,23 +174,8 @@ function buildTree(entries: FileEntry[]): NavNode[] {
   // 收集根级别节点
   const rootList = childrenMap.get('') || []
 
-  // 排序：每个层级按以下规则
-  // 1. home 排第一
-  // 2. 其余按 id 字母序
-  for (const [, list] of childrenMap) {
-    list.sort((a, b) => {
-      if (a.id === 'home') return -1
-      if (b.id === 'home') return 1
-      return a.id.localeCompare(b.id)
-    })
-  }
-
-  // 根节点同样排序
-  rootList.sort((a, b) => {
-    if (a.id === 'home') return -1
-    if (b.id === 'home') return 1
-    return a.id.localeCompare(b.id)
-  })
+  // 首页保持首位，其余同级节点先文件夹。
+  for (const list of childrenMap.values()) list.sort(compareNavNodes)
 
   return rootList
 }
