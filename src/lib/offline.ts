@@ -161,6 +161,7 @@ export function offlineResult(s: Snapshot, name: string, p: Row): unknown {
     case 'get_forum_posts': return posts()
     case 'get_forum_post': return s.posts.filter(x => x.id === p.p_post_id)
     case 'get_all_wiki_pages': return s.wiki.map(({ slug,title,frontmatter }) => ({ slug,title,frontmatter })).sort((a,b)=>String(a.slug).localeCompare(String(b.slug)))
+    case 'get_all_wiki_page_contents': return s.wiki.map(({ slug,title,content,frontmatter,revision,updated_at }) => ({ slug,title,content,frontmatter,revision,updated_at })).sort((a,b)=>String(a.slug).localeCompare(String(b.slug)))
     case 'get_wiki_page': return s.wiki.filter(w => w.slug === p.p_slug)
     case 'get_comments': return comments(p.p_source,p.p_target)
     case 'get_plaza_categories': return s.categories

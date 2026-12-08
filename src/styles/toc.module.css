@@ -125,3 +125,31 @@ html[data-toc-visible="true"] .toc {
 @media (max-width: 768px) {
   html[data-toc-visible="true"] .toc { display: none; }
 }
+
+
+/* 当前页面被其他 Wiki 页面引用 */
+.backlinks {
+  border-top: 1px solid var(--color-border);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.backlinkTitle {
+  color: var(--color-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0 8px 4px;
+}
+
+.backlinks .list {
+  margin-bottom: 0;
+}
+
+.backlinks .list li {
+  margin: 4px 0;
+}
+
+.backlinks .list a {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}

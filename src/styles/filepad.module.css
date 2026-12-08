@@ -34,8 +34,8 @@
   color: #1a1a1a;
 }
 
+.searchBtn,
 .createBtn {
-  margin-left: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -48,6 +48,10 @@
   transition: background 0.15s, color 0.15s;
 }
 
+.searchBtn { margin-left: auto; }
+.createBtn { margin-left: 0; }
+
+.searchBtn:hover,
 .createBtn:hover {
   background: var(--color-hover-bg);
   color: var(--color-primary);

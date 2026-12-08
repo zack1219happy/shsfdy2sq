@@ -198,6 +198,23 @@ export async function fetchAllWikiPages(): Promise<WikiPageNav[]> {
   return (data ?? []) as WikiPageNav[]
 }
 
+// ── 获取 Wiki 全文索引（搜索与反向链接共用） ──
+
+export interface WikiPageDocument {
+  slug: string
+  title: string
+  content: string
+  frontmatter: Record<string, unknown>
+  revision: number
+  updated_at: string
+}
+
+export async function fetchAllWikiPageContents(): Promise<WikiPageDocument[]> {
+  const { data, error } = await supabase.rpc('get_all_wiki_page_contents')
+  if (error) throw new Error('获取 Wiki 全文索引失败: ' + error.message)
+  return (data ?? []) as WikiPageDocument[]
+}
+
 // ── 新建页面请求 ──
 
 export interface PageRequest {

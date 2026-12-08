@@ -14,6 +14,7 @@ import {
   faFileLines,
   faGavel,
   faPlus,
+  faSearch,
 } from '@fortawesome/free-solid-svg-icons'
 import type { NavNode } from '@/lib/navigation'
 import { compareNavNodes } from '@/lib/nav-order'
@@ -137,6 +138,14 @@ export default function WikiFilePad() {
       <div className={styles.titleRow}>
         <FontAwesomeIcon icon={faBook} className={styles.titleIcon} />
         <span className={styles.titleText}>Wiki</span>
+        <Link
+          href="/wiki/search"
+          className={styles.searchBtn}
+          title="搜索 Wiki"
+          aria-label="搜索 Wiki"
+        >
+          <FontAwesomeIcon icon={faSearch} />
+        </Link>
         <Link
           href="/wiki/create"
           className={styles.createBtn}

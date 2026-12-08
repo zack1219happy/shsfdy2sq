@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState, useCallback } from 'react'
+import Link from 'next/link'
+import type { WikiBacklink } from '@/lib/wiki-discovery'
 import type { Heading } from '@/lib/markdown'
 import FaIcon from '@/components/FaIcon'
 import styles from '@/styles/toc.module.css'
@@ -69,9 +71,10 @@ interface Props {
   isEditing?: boolean
   /** 切换编辑/阅读模式回调 */
   onToggleEdit?: () => void
+  backlinks?: WikiBacklink[]
 }
 
-export default function TableOfContents({ headings, isEditing, onToggleEdit }: Props) {
+export default function TableOfContents({ headings, isEditing, onToggleEdit, backlinks = [] }: Props) {
   const [activeId, setActiveId] = useState<string>('')
   const observerRef = useRef<IntersectionObserver | null>(null)
 
@@ -105,7 +108,7 @@ export default function TableOfContents({ headings, isEditing, onToggleEdit }: P
 
   // TOC 显隐：根据实际可用空间动态计算（感知 FilePad 折叠 + 窗口大小）
   useEffect(() => {
-    if (headings.length === 0) {
+    if (headings.length === 0 && backlinks.length === 0) {
       document.documentElement.removeAttribute('data-toc-visible')
       return
     }
@@ -123,7 +126,7 @@ export default function TableOfContents({ headings, isEditing, onToggleEdit }: P
       mo.disconnect()
       document.documentElement.removeAttribute('data-toc-visible')
     }
-  }, [headings])
+  }, [headings, backlinks.length])
 
   const scrollToTop = useCallback(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -190,8 +193,24 @@ export default function TableOfContents({ headings, isEditing, onToggleEdit }: P
             </li>
           ))}
         </ul>
-      ) : (
-        <div className={styles.emptyHint}>无标题</div>
+      ) : null}
+
+      {backlinks.length > 0 && (
+        <section className={styles.backlinks} aria-label="被提到">
+          <div className={styles.backlinkTitle}>被提到</div>
+          <ul className={styles.list}>
+            {backlinks.map((page) => (
+              <li key={page.slug}>
+                <Link
+                  href={page.slug === 'home' ? '/wiki' : '/wiki/page?slug=' + encodeURIComponent(page.slug)}
+                  title={page.title}
+                >
+                  {page.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </aside>
   )

@@ -8,6 +8,9 @@ import { resolveTextHtml } from '@/lib/people'
 import { usePersonRegistry } from '@/lib/person-registry-source'
 import { BASE_PATH } from '@/lib/constants'
 import { canonicalPersonSlug } from '@/lib/person-paths'
+import { fetchWikiPageIndex } from '@/lib/wiki-index'
+import { findWikiBacklinks } from '@/lib/wiki-discovery'
+import type { WikiPageDocument } from '@/lib/wiki-api'
 import WikiContent from '@/components/WikiContent'
 import Breadcrumb from '@/components/Breadcrumb'
 import TableOfContents from '@/components/TableOfContents'
@@ -92,6 +95,7 @@ function WikiPageBySlug() {
   const searchParams = useSearchParams()
   const slug = canonicalPersonSlug(searchParams.get('slug') || '')
   const [page, setPage] = useState<WikiPage | null | 'loading'>('loading')
+  const [wikiIndex, setWikiIndex] = useState<WikiPageDocument[] | null>(null)
   // 注册表运行时刷新：标题里的 [stu:x] 按最新数据解析
   const liveRegistry = usePersonRegistry()
 
@@ -101,6 +105,15 @@ function WikiPageBySlug() {
     setPrevSlug(slug)
     setPage('loading')
   }
+
+  // 搜索与反向链接共用一份轻量全文索引，模块内有 60 秒缓存。
+  useEffect(() => {
+    let cancelled = false
+    fetchWikiPageIndex()
+      .then((pages) => { if (!cancelled) setWikiIndex(pages) })
+      .catch(() => { if (!cancelled) setWikiIndex([]) })
+    return () => { cancelled = true }
+  }, [])
 
   // 根据 slug 从 Supabase 拉取页面内容
   useEffect(() => {
@@ -118,6 +131,11 @@ function WikiPageBySlug() {
     const html = renderMarkdown(page.content, { anchor: true, highlight: false, texmath: false })
     return extractHeadingsFromHtml(html)
   }, [page])
+
+  const backlinks = useMemo(
+    () => wikiIndex ? findWikiBacklinks(slug, wikiIndex, liveRegistry) : [],
+    [slug, wikiIndex, liveRegistry],
+  )
 
   // 无 slug 或 页面不存在
   if (!slug) return <NotFoundState />
@@ -167,7 +185,7 @@ function WikiPageBySlug() {
         <CommentSection source="wiki" targetId={slug} />
       </article>
 
-      {headings.length > 0 && <TableOfContents headings={headings} />}
+      {(headings.length > 0 || backlinks.length > 0) && <TableOfContents headings={headings} backlinks={backlinks} />}
     </div>
   )
 }

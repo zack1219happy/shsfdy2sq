@@ -9,7 +9,7 @@ const source=compile('offline.ts');
 const resources={};
 const document={createElement:()=>{let html='';return {set innerHTML(value){html=value},content:{querySelectorAll(selector){const tag=selector.startsWith('img')?'img':'a',attr=tag==='img'?'src':'href',re=new RegExp('<'+tag+'\\b[^>]*\\b'+attr+'="([^"]*)"[^>]*>(?:([^<]*)</'+tag+'>)?','g');return [...html.matchAll(re)].map(m=>({getAttribute:key=>key===attr?m[1]:null,textContent:m[2]||''}))}}}}};
 vm.runInNewContext(compile('offline-resources.ts'),{exports:resources,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL,AbortSignal,fetch,Uint8Array,document});
-const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',username:'user'}],profiles:[{id:'u',username:'user',privacy_posts:'private',privacy_articles:'public'}],posts:[{id:'f',author_id:'u',title:'post',created_at:'2026-01-01'}],articles:[{id:'a',slug:'article',author_id:'u',title:'文章',content:'正文',is_public:true,category_id:'c',created_at:'2026-01-02',upvote_count:3,has_js:true}],wiki:[{slug:'page',title:'wiki',content:'未访问正文',frontmatter:{}}],wishes:[{id:'w',estimated_tier:'A'}],comments:[{source:'wiki',target:'page',id:'c1',content:'comment',created_at:'2026-01-01'}],categories:[{id:'c'}],tags:[],emojiLibraries:[{user_id:'u',library:{emojis:[{name:'test',url:'https://example.com/emoji.png'}],packs:[]},publicPacks:[]}],wikiAssets:[{slug:'page',assets:[{filename:'x.png',data:'aGVsbG8=',mime_type:'image/png'}]}],fileStatuses:[{share_token:'t',status:'active',expires_at:null}],benben:[],agreements:[]};
+const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',username:'user'}],profiles:[{id:'u',username:'user',privacy_posts:'private',privacy_articles:'public'}],posts:[{id:'f',author_id:'u',title:'post',created_at:'2026-01-01'}],articles:[{id:'a',slug:'article',author_id:'u',title:'文章',content:'正文',is_public:true,category_id:'c',created_at:'2026-01-02',upvote_count:3,has_js:true}],wiki:[{slug:'page',title:'wiki',content:'未访问正文',frontmatter:{},revision:2,updated_at:'2026-12-08T00:00:00Z'}],wishes:[{id:'w',estimated_tier:'A'}],comments:[{source:'wiki',target:'page',id:'c1',content:'comment',created_at:'2026-01-01'}],categories:[{id:'c'}],tags:[],emojiLibraries:[{user_id:'u',library:{emojis:[{name:'test',url:'https://example.com/emoji.png'}],packs:[]},publicPacks:[]}],wikiAssets:[{slug:'page',assets:[{filename:'x.png',data:'aGVsbG8=',mime_type:'image/png'}]}],fileStatuses:[{share_token:'t',status:'active',expires_at:null}],benben:[],agreements:[]};
 function start(online, network) {
   const exports={};
   const navigator={onLine:online};
@@ -21,6 +21,7 @@ test('断网首次查询未访问内容、用户、评论、文章搜索和分�
   const {exports:api}=start(false,async()=>{throw Error('network')});
   for(const [name,params,key,value] of [
     ['get_wiki_page',{p_slug:'page'},'content','未访问正文'],
+    ['get_all_wiki_page_contents',{},'content','未访问正文'],
     ['get_forum_post',{p_post_id:'f'},'id','f'],
     ['get_plaza_article',{p_slug:'article'},'has_js',true],
     ['get_plaza_feed_options',{p_search:'正文',p_limit:1,p_offset:0},'id','a'],
