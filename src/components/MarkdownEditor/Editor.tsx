@@ -168,13 +168,14 @@ export default function Editor({
   const containerClass = [
     styles.editor,
     toggleState.fullScreen ? styles.editorFullscreen : '',
-    className ?? '',
+    // Compact sizes supplied by callers apply only to the embedded editor.
+    toggleState.fullScreen ? '' : className ?? '',
   ]
     .filter(Boolean)
     .join(' ')
 
   return (
-    <div className={containerClass}>
+    <div className={containerClass} data-editor-fullscreen={toggleState.fullScreen ? "true" : undefined}>
       <Toolbar onAction={handleAction} toggleState={toggleState} />
 
       <div className={styles.ground}>

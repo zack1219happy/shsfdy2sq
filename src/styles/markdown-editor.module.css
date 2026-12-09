@@ -20,12 +20,33 @@
 .editor.editorFullscreen {
   position: fixed;
   z-index: 9997;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  max-width: none;
   max-height: none;
+  border: none;
   border-radius: 0;
+}
+
+/* No transformed containing block while the full-screen editor is visible. */
+:global(html):has(.editorFullscreen),
+:global(body):has(.editorFullscreen) {
+  overflow: hidden;
+}
+
+:global(.page-content):has(.editorFullscreen) {
+  animation: none;
+}
+
+.editorFullscreen .pane {
+  min-height: 0;
+}
+
+.editorFullscreen .paneFull {
+  max-height: none;
 }
 
 /* ---------- 工具栏 ---------- */
