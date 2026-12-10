@@ -7,6 +7,7 @@ import WikiContent from '@/components/WikiContent'
 import { getSession } from '@/lib/auth'
 import { getPinyinInitials, loadPinyinInitialsFromDB } from '@/lib/people'
 import { supabase } from '@/lib/supabase'
+import { communityUsers, isGhostUser } from '@/lib/ghost-users'
 import type { UserSession } from '@/lib/auth'
 import { HeaderBar } from './_components/HeaderBar'
 import { StatsStrip } from './_components/StatsStrip'
@@ -107,7 +108,7 @@ function UserMypage() {
 
             if (profileRequestIdRef.current !== requestId) return
             const p = (profileRes.data as UserProfile | null) ?? null
-            if (!p) { setError('用户不存在'); setLoading(false); loadedUserRef.current = ''; return }
+            if (!p || (isGhostUser(p.id) && session?.userId !== p.id)) { setError('用户不存在'); setLoading(false); loadedUserRef.current = ''; return }
             setProfile(p)
             setPrivacy({
                 heatmap: p.privacy_heatmap,
@@ -216,8 +217,8 @@ function UserMypage() {
         if (loadedUserRef.current !== requestKey) return
         if (fingRes.error) throw fingRes.error
         if (fersRes.error) throw fersRes.error
-        if (fingRes.data) setFollowing(fingRes.data as FollowUser[])
-        if (fersRes.data) setFollowers(fersRes.data as FollowUser[])
+        if (fingRes.data) setFollowing(communityUsers(fingRes.data as FollowUser[]))
+        if (fersRes.data) setFollowers(communityUsers(fersRes.data as FollowUser[]))
     }, [])
 
     // tab 切换时加载对应数据

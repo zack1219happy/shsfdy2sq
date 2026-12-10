@@ -11,6 +11,7 @@
 import { autocompletion, startCompletion, type Completion, type CompletionResult, type CompletionSource } from '@codemirror/autocomplete'
 import type { Extension } from '@codemirror/state'
 import { supabase } from '@/lib/supabase'
+import { communityUsers } from '@/lib/ghost-users'
 import { loadLibrary, currentUserId } from '@/lib/emoji/store'
 import { loadMentionUsers } from '@/lib/mention/store'
 import type { EmojiItem } from '@/lib/emoji/types'
@@ -46,7 +47,7 @@ async function allUsers(): Promise<UserRow[]> {
   if (userCache) return userCache
   await loadMentionUsers()
   const { data } = await supabase.rpc('mention_search_users', { p_query: '' })
-  userCache = (data ?? []) as UserRow[]
+  userCache = communityUsers((data ?? []) as UserRow[])
   return userCache
 }
 
@@ -64,7 +65,7 @@ async function nameInitials(): Promise<Map<string, string>> {
 
 /**
  * 匹配四项：用户名 / 姓名 / 学号 / 姓名首字母。
- * test 与 admin_wz 由数据库端 get_all_users 的口径排除。
+ * 幽灵账号按 UUID 过滤，数据库端同步执行。
  */
 async function mentionCandidates(query: string): Promise<UserRow[]> {
   const q = query.toLowerCase()

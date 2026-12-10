@@ -1,6 +1,7 @@
 'use client'
 
 import { supabase } from '@/lib/supabase'
+import { communityUsers } from '@/lib/ghost-users'
 import { bumpContentContext } from '@/lib/content-context-bus'
 
 let ids: Set<string> | null = null
@@ -23,7 +24,7 @@ export async function loadMentionUsers(): Promise<Set<string>> {
       return new Set<string>()
     }
     const set = new Set<string>(
-      (data ?? [])
+      communityUsers((data ?? []) as {id:string}[])
         .map((row: { id: string }) => row.id?.toLowerCase())
         .filter(Boolean),
     )

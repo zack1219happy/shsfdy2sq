@@ -115,9 +115,8 @@ export function useEmojiContextMenu(ref: React.RefObject<HTMLElement | null>): R
       if (!root || !root.contains(e.target as Node)) return
 
       const el = (e.target as Element | null)?.closest?.(HOLDER_SELECTOR)
-      if (!el) {
-        e.preventDefault()
-        e.stopPropagation()
+      if (!el || !root.contains(el)) {
+        // Let the containing message (or native menu) handle ordinary text.
         setMenu(null)
         return
       }

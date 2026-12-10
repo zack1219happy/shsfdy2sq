@@ -1,5 +1,6 @@
 'use client'
 
+import { communityUsers, isGhostUser } from './ghost-users'
 import { canonicalResourceUrl, attachmentToken, isProjectResource, collectResources, downloadResource, emptyResources, type ResourceSpec, type ResourceEntry, type ResourceStatus } from './offline-resources'
 
 // This store contains only the server's common-public snapshot. No general RPC caching.
@@ -29,7 +30,18 @@ let state: OfflineState = { enabled: false, snapshot: null, syncing: false, erro
 const listeners = new Set<() => void>()
 let loading: Promise<void> | undefined
 let running: Promise<void> | undefined
+function cleanSnapshot(s: Snapshot | null): Snapshot | null {
+  if (!s) return null
+  const users = communityUsers(s.users)
+  const ghostNames = new Set(s.users.filter(u => isGhostUser(u.id)).map(u=>u.name))
+  return { ...s, users, profiles: communityUsers(s.profiles),
+    tags:s.tags.filter(t=>!isGhostUser(t.user_id)),
+    comments:s.comments.filter(c=>c.source!=='user_page'||!isGhostUser(c.target)),
+    emojiLibraries:s.emojiLibraries?.filter(e=>!isGhostUser(e.user_id)),
+    pinyinInitials:s.pinyinInitials?.filter(p=>!ghostNames.has(p.name)) }
+}
 function update(patch: Partial<OfflineState>) {
+  if (patch.snapshot) patch = {...patch,snapshot:cleanSnapshot(patch.snapshot)}
   state = { ...state, ...patch }
   listeners.forEach(fn => fn())
 }
@@ -64,7 +76,7 @@ export async function syncOffline() {
       if (error) throw new Error(error.message)
       if (!data || data.version !== 1 || !offlineSections.every(k => Array.isArray(data[k])) || !hasCurrentSnapshot(data)) throw new Error('云端快照格式不正确')
       if (!state.enabled) return
-      const snapshot=data as Snapshot
+      const snapshot=cleanSnapshot(data as Snapshot)!
       // Keep only the initials of users included in the public snapshot.
       const initialsResult = await supabase.rpc('get_all_pinyin_initials').abortSignal(AbortSignal.timeout(15000))
       const publicNames = new Set(snapshot.users.map(u=>u.name))

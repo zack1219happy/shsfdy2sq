@@ -38,6 +38,9 @@ export default function DmChatView({
         y: number
         messageId: string
         canRecall: boolean
+        isMine: boolean
+        recalled: boolean
+        content: string
     } | null>(null)
     const [failedIds, setFailedIds] = useState<string[]>([])
     const [sendError, setSendError] = useState<string | null>(null)
@@ -231,11 +234,10 @@ export default function DmChatView({
     const handleContextMenu = useCallback(
         (e: React.MouseEvent, msg: DmMessage) => {
             e.preventDefault()
-            if (!msg.is_mine) return
-            if (failedIds.includes(msg.id)) return
+            if (msg.recalled_at) { setContextMenu(null); return }
             const created = new Date(msg.created_at).getTime()
-            const canRecall = Date.now() - created < RECALL_WINDOW_MS && !msg.recalled_at
-            setContextMenu({ x: e.clientX, y: e.clientY, messageId: msg.id, canRecall })
+            const canRecall = msg.is_mine && !failedIds.includes(msg.id) && !msg.id.startsWith('temp-') && Date.now() - created < RECALL_WINDOW_MS && !msg.recalled_at
+            setContextMenu({ x: Math.max(4, Math.min(e.clientX, window.innerWidth - 210)), y: Math.max(4, Math.min(e.clientY, window.innerHeight - 100)), messageId: msg.id, canRecall, isMine: msg.is_mine, recalled: !!msg.recalled_at, content: msg.content })
         },
         [failedIds],
     )
@@ -243,8 +245,10 @@ export default function DmChatView({
     // 点击外部关闭右键菜单
     useEffect(() => {
         const h = () => setContextMenu(null)
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') h() }
         window.addEventListener('click', h)
-        return () => window.removeEventListener('click', h)
+        window.addEventListener('keydown', onKey)
+        return () => { window.removeEventListener('click', h); window.removeEventListener('keydown', onKey) }
     }, [])
 
     return (
@@ -294,15 +298,23 @@ export default function DmChatView({
                     style={{ left: contextMenu.x, top: contextMenu.y }}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    {contextMenu.canRecall ? (
+                    {!contextMenu.recalled && <button className={styles.contextMenuItem} onClick={async () => {
+                        try {
+                            const current = messages.find(m => m.id === contextMenu.messageId)
+                            if (current && !current.recalled_at) await navigator.clipboard.writeText(current.content)
+                        }
+                        catch { alert('复制失败，请重试') }
+                        finally { setContextMenu(null) }
+                    }}>复制原文</button>}
+                    {contextMenu.isMine && !contextMenu.recalled && (contextMenu.canRecall ? (
                         <button className={styles.contextMenuItem} onClick={() => handleRecall(contextMenu.messageId)}>
                             撤回
                         </button>
                     ) : (
                         <button className={`${styles.contextMenuItem} ${styles.contextMenuDisabled}`} disabled>
-                            超过 2 分钟无法撤回
+                            无法撤回
                         </button>
-                    )}
+                    ))}
                 </div>
             )}
         </div>

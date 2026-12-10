@@ -7,13 +7,14 @@ const ts = require('typescript');
 const compile = file => ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/'+file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const source=compile('offline.ts');
 const resources={};
+const ghostUsers={}; vm.runInNewContext(compile('ghost-users.ts'),{exports:ghostUsers});
 const document={createElement:()=>{let html='';return {set innerHTML(value){html=value},content:{querySelectorAll(selector){const tag=selector.startsWith('img')?'img':'a',attr=tag==='img'?'src':'href',re=new RegExp('<'+tag+'\\b[^>]*\\b'+attr+'="([^"]*)"[^>]*>(?:([^<]*)</'+tag+'>)?','g');return [...html.matchAll(re)].map(m=>({getAttribute:key=>key===attr?m[1]:null,textContent:m[2]||''}))}}}}};
 vm.runInNewContext(compile('offline-resources.ts'),{exports:resources,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL,AbortSignal,fetch,Uint8Array,document});
 const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',username:'user'}],profiles:[{id:'u',username:'user',privacy_posts:'private',privacy_articles:'public'}],posts:[{id:'f',author_id:'u',title:'post',created_at:'2026-01-01'}],articles:[{id:'a',slug:'article',author_id:'u',title:'文章',content:'正文',is_public:true,category_id:'c',created_at:'2026-01-02',upvote_count:3,has_js:true}],wiki:[{slug:'page',title:'wiki',content:'未访问正文',frontmatter:{},revision:2,updated_at:'2026-12-08T00:00:00Z'}],wishes:[{id:'w',estimated_tier:'A'}],comments:[{source:'wiki',target:'page',id:'c1',content:'comment',created_at:'2026-01-01'}],categories:[{id:'c'}],tags:[],emojiLibraries:[{user_id:'u',library:{emojis:[{name:'test',url:'https://example.com/emoji.png'}],packs:[]},publicPacks:[]}],wikiAssets:[{slug:'page',assets:[{filename:'x.png',data:'aGVsbG8=',mime_type:'image/png'}]}],fileStatuses:[{share_token:'t',status:'active',expires_at:null}],benben:[],agreements:[]};
 function start(online, network) {
   const exports={};
   const navigator={onLine:online};
-  vm.runInNewContext(source,{exports,require:name=>name==='./offline-resources'?resources:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
+  vm.runInNewContext(source,{exports,require:name=>name==='./offline-resources'?resources:name==='./ghost-users'?ghostUsers:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
   return {exports,navigator};
 }
 function request(api,name,params={}) {return api.offlineFetch('https://example.test/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(params)})}
@@ -112,3 +113,22 @@ test('犇犇和公告正文中的图片、分享附件进入离线资源清单',
   assert.ok(items.some(x=>x.url===attachment&&x.kind==='attachment'))
  }finally{snapshot.benben=[];snapshot.agreements=[]}
 })
+
+test('幽灵账号按固定 UUID 排除，重命名不改变身份；旧快照仍保留作者内容',async()=>{
+  const ids=['05299a80-e35e-434d-bcfb-395307ba8b58','2fa0ec40-d409-41d9-9ce3-fc420bf2ce4b'];
+  const rows=ids.map((id,i)=>({id,username:'renamed-'+i,name:'ghost-'+i}));
+  snapshot.users.push(...rows,{id:'ordinary-new',username:'test',name:'ordinary'});
+  snapshot.profiles.push(...rows);
+  snapshot.tags.push(...ids.map(user_id=>({user_id,tags:['example']})));
+  snapshot.emojiLibraries.push(...ids.map(user_id=>({user_id,library:{emojis:[],packs:[]},publicPacks:[]})));
+  snapshot.posts.push({id:'ghost-post',author_id:ids[0],title:'保留作品',created_at:'2026-01-02'});
+  try {
+    const {exports:api}=start(false,async()=>{throw Error('network')});
+    const rpc=async(name,p={})=>(await request(api,name,p)).json();
+    const users=await rpc('get_all_users');
+    assert.ok(!users.some(u=>ids.includes(u.id)));
+    assert.ok(users.some(u=>u.id==='ordinary-new'));
+    assert.equal(await rpc('get_user_profile_by_id',{p_user_id:ids[0]}),null);
+    assert.equal((await rpc('get_forum_post',{p_post_id:'ghost-post'}))[0].title,'保留作品');
+  }finally{snapshot.users.splice(-3);snapshot.profiles.splice(-2);snapshot.tags.splice(-2);snapshot.emojiLibraries.splice(-2);snapshot.posts.pop()}
+});
