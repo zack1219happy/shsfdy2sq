@@ -27,7 +27,7 @@ test('私信原文复制与撤回：普通消息事件不被表情菜单截断',
       if(url.pathname==='/auth/v1/user')return route.fulfill({json:me});
       const rpc=url.pathname.split('/rpc/')[1];
       if(!rpc)return route.abort();
-      const payload=rpc==='get_current_session_state'?[me]:rpc==='get_messages_page'?messages:rpc==='get_conversations'?[{conversation_id:conv,other_user_id:other,other_username:'friend',other_name:'朋友',unread_count:0}]:rpc==='get_all_users'?[me,{id:other,username:'friend',name:'朋友'}]:rpc==='recall_message'?(recalls.push(route.request().postDataJSON().p_message_id),true):rpc==='get_unread_dm_count'?0:[];
+      const payload=rpc==='get_current_session_state_v2'?[me]:rpc==='get_messages_page'?messages:rpc==='get_conversations'?[{conversation_id:conv,other_user_id:other,other_username:'friend',other_name:'朋友',unread_count:0}]:rpc==='get_all_users'?[me,{id:other,username:'friend',name:'朋友'}]:rpc==='recall_message'?(recalls.push(route.request().postDataJSON().p_message_id),true):rpc==='get_unread_dm_count'?0:[];
       await route.fulfill({json:payload});
     });
     const page=await context.newPage();

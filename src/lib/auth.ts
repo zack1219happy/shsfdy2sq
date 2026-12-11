@@ -9,6 +9,11 @@ import { offlineBridge, isOfflinePresentation, isOfflineConnection } from "./off
 export const SESSION_KEY = "wiki_session";
 export const SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 let sessionRevision = 0;
+let pendingSignOut: Promise<void> | null = null;
+let loginInProgress = false;
+export function isAuthTransitionInProgress() { return loginInProgress || pendingSignOut !== null; }
+export interface AccountBan { userId: string; username: string; until: string; reason?: string | null; }
+
 let lastVerified: { userId: string; at: number } | null = null;
 let pendingCheck: { revision: number; promise: Promise<void> } | null = null;
 const RPC_FALLBACK_SESSION_KEY = "wiki_rpc_fallback";
@@ -16,6 +21,7 @@ const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const AUTH_STORAGE_KEYS = [
   `${AUTH_STORAGE_PREFIX}-auth-token`,
   `${AUTH_STORAGE_PREFIX}-provider-token`,
+  `${AUTH_STORAGE_PREFIX}-auth-token-code-verifier`,
 ] as const;
 const SESSION_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -59,11 +65,8 @@ export function getSession(): UserSession | null {
   }
 }
 
-export function clearSession(): void {
-  if (typeof window === "undefined") return;
-  clearStoredSession();
-  void supabase.auth.signOut().catch(() => {});
-  notifySessionChanged();
+export function clearSession(): Promise<void> {
+  return clearLocalAuthSession();
 }
 
 /**
@@ -83,7 +86,7 @@ export function canDeleteComment(
 export interface LoginResult {
   success: boolean;
   message: string;
-  bannedUntil?: string | null; // ISO 时间戳，非空 = 被封禁
+  ban?: AccountBan;
 }
 
 type LoginStatus = 'success' | 'banned' | 'ip_required' | 'rate_limited' | 'password_setup_required';
@@ -98,6 +101,7 @@ interface LoginUserRow {
   role?: string | null;
   has_password?: boolean | null;
   banned_until?: string;
+  ban_reason?: string | null;
   login_status?: LoginStatus;
 }
 
@@ -108,6 +112,7 @@ interface CurrentUserRow {
   student_id: string;
   role: string;
   banned_until: string | null;
+  ban_reason?: string | null;
 }
 
 export function clearStoredSession(): void {
@@ -119,16 +124,28 @@ export function clearStoredSession(): void {
   for (const key of AUTH_STORAGE_KEYS) localStorage.removeItem(key);
 }
 
-function notifySessionChanged(bannedUntil?: string): void {
+function notifySessionChanged(ban?: AccountBan): void {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('user-session-changed', { detail: { bannedUntil } }));
+    window.dispatchEvent(new CustomEvent('user-session-changed', { detail: { ban, bannedUntil: ban?.until } }));
   }
 }
 
-function clearLocalAuthSession(bannedUntil?: string): void {
-  clearStoredSession();
-  void supabase.auth.signOut({ scope: 'local' }).catch(() => {});
-  notifySessionChanged(bannedUntil);
+function clearLocalAuthSession(ban?: AccountBan): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (pendingSignOut) return pendingSignOut;
+  // 立即撤销应用身份；SDK 注销完成后再清理其凭据。
+  sessionRevision++;
+  lastVerified = null;
+  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
+  const task = Promise.resolve().then(async () => {
+    try { await supabase.auth.signOut({ scope: 'local' }); }
+    catch { /* 断网时仍清理本地凭据 */ }
+    finally { clearStoredSession(); }
+  }).finally(() => { if (pendingSignOut === task) pendingSignOut = null; });
+  pendingSignOut = task;
+  notifySessionChanged(ban);
+  return task;
 }
 
 // 只把服务端明确返回的无效凭证视为退登依据；未知错误及网络错误不销毁会话。
@@ -192,16 +209,28 @@ export async function login(
   nameOrUsername: string,
   credential: string,
 ): Promise<LoginResult> {
+  if (loginInProgress) return { success: false, message: '登录正在进行，请稍候' };
+  loginInProgress = true;
+  sessionRevision++; // 旧账号的检查结果从现在起失效
+  try {
+    if (pendingSignOut) await pendingSignOut;
+    return await performLogin(nameOrUsername, credential);
+  } finally { loginInProgress = false; }
+}
+
+async function performLogin(nameOrUsername: string, credential: string): Promise<LoginResult> {
   const trimmed = nameOrUsername.trim();
 
   // Try the primary service, then one China-focused and one international fallback.
   const clientIp = await getClientIp();
 
-  const { data, error } = await supabase.rpc("login", {
+  const params = {
     p_name_or_username: trimmed,
     p_password: credential,
     p_client_ip: clientIp || null,
-  });
+  };
+  let { data, error } = await supabase.rpc("login_v2", params);
+  if (error?.code === "PGRST202") ({ data, error } = await supabase.rpc("login", params));
 
   if (error) {
     console.warn('[auth] login RPC failed', error.code)
@@ -235,8 +264,8 @@ export async function login(
     const fmt = until.toLocaleString('zh-CN', { timeZone: SHANGHAI_TIME_ZONE, hour12: false });
     return {
       success: false,
-      message: `您因恶意盗号被封禁至 ${fmt}`,
-      bannedUntil,
+      message: `账号被封禁至 ${fmt}`,
+      ban: user.id ? { userId: user.id, username: user.username || user.username_out || trimmed, until: bannedUntil, reason: user.ban_reason } : undefined,
     };
   }
 
@@ -249,7 +278,7 @@ export async function login(
   }
 
   if (user.has_password !== true) {
-    clearLocalAuthSession();
+    await clearLocalAuthSession();
     return { success: false, message: "账号尚未设置密码，请联系管理员重置密码" };
   }
 
@@ -288,14 +317,14 @@ export async function login(
     if (authSession) {
       const { error: syncError } = await supabase.auth.updateUser({ password: credential });
       if (syncError) {
-        clearLocalAuthSession();
+        await clearLocalAuthSession();
         return { success: false, message: "密码认证未同步完成，请稍后重试" };
       }
     }
   }
 
   if (!authSession) {
-    clearLocalAuthSession();
+    await clearLocalAuthSession();
     return { success: false, message: "无法建立 Supabase 登录会话，请检查网络后重试" };
   }
   localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
@@ -316,7 +345,7 @@ export async function login(
 
 /** 所有页面共享同一次检查，并在五分钟内复用最近成功的结果。 */
 export function tryRestoreSessionFromAuth(force = false): Promise<void> {
-  if (typeof window === 'undefined' || isOfflinePresentation()) return Promise.resolve();
+  if (typeof window === 'undefined' || isOfflinePresentation() || isAuthTransitionInProgress()) return Promise.resolve();
   const previous = getSession();
   if (previous && isOfflineConnection() && offlineBridge()) return Promise.resolve();
   const rawSession = localStorage.getItem(SESSION_KEY);
@@ -332,18 +361,20 @@ export function tryRestoreSessionFromAuth(force = false): Promise<void> {
       const { data: { user }, error: authError } = await supabase.auth.getUser();
       if (!stillCurrent()) return;
       if (authError) {
-        if (isInvalidAuthError(authError)) clearLocalAuthSession();
+        if (isInvalidAuthError(authError)) await clearLocalAuthSession();
         return;
       }
-      if (!user) { clearLocalAuthSession(); return; }
+      if (!user) { await clearLocalAuthSession(); return; }
 
-      const { data, error } = await supabase.rpc('get_current_session_state');
+      let { data, error } = await supabase.rpc('get_current_session_state_v2');
+      if (!stillCurrent()) return;
+      if (error?.code === 'PGRST202') ({ data, error } = await supabase.rpc('get_current_session_state'));
       if (!stillCurrent()) return;
       // RPC 失败不能证明账号失效；保留会话，待下次检查。
       if (error) return;
       const current = (data as CurrentUserRow[])?.[0];
-      if (!current || current.id !== user.id) { clearLocalAuthSession(); return; }
-      if (current.banned_until) { clearLocalAuthSession(current.banned_until); return; }
+      if (!current || current.id !== user.id) { await clearLocalAuthSession(); return; }
+      if (current.banned_until) { await clearLocalAuthSession({userId: current.id, username: current.username, until: current.banned_until, reason: current.ban_reason}); return; }
 
       const restored: UserSession = {
         userId: current.id,
@@ -370,7 +401,7 @@ export function tryRestoreSessionFromAuth(force = false): Promise<void> {
 }
 
 export async function logout(): Promise<void> {
-  clearSession();
+  await clearSession();
 }
 
 export async function setPassword(
@@ -384,7 +415,7 @@ export async function setPassword(
     return { success: false, message: "暂时无法验证登录状态，请检查网络后重试" };
   }
   if (authError || !user || !currentSession || user.id !== currentSession.userId) {
-    clearLocalAuthSession();
+    await clearLocalAuthSession();
     return { success: false, message: "登录会话已失效，请重新登录" };
   }
 
@@ -425,7 +456,7 @@ export async function changeUsername(
     return { success: false, message: "暂时无法验证登录状态，请检查网络后重试" };
   }
   if (authError || !user || !session || user.id !== session.userId) {
-    clearLocalAuthSession();
+    await clearLocalAuthSession();
     return { success: false, message: "登录会话已失效，请重新登录" };
   }
 

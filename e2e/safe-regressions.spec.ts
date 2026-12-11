@@ -118,7 +118,7 @@ test('会话检查合并请求、五分钟内复用、临时故障不退登、�
     }) as unknown as typeof supabase.auth.getUser
     supabase.rpc = (async (name: string) => {
       rpcCalls++
-      expect(name).toBe('get_current_session_state')
+      expect(name).toBe('get_current_session_state_v2')
       if (mode === 'rpc-error') return { data: null, error: { message: 'temporary database failure' } }
       return { data: mode === 'missing' ? [] : [{ ...row, banned_until: mode === 'banned' ? until : null }], error: null }
     }) as unknown as typeof supabase.rpc
@@ -179,6 +179,51 @@ test('会话检查合并请求、五分钟内复用、临时故障不退登、�
     else Reflect.deleteProperty(globalThis, 'window')
     if (storageDescriptor) Object.defineProperty(globalThis, 'localStorage', storageDescriptor)
     else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})
+
+test('被封账号的延迟登出不能清除下一账号会话', async () => {
+  const { login, tryRestoreSessionFromAuth, getSession, clearStoredSession, SESSION_KEY } = await import('../src/lib/auth')
+  const old = {rpc:supabase.rpc,getUser:supabase.auth.getUser,signOut:supabase.auth.signOut,signIn:supabase.auth.signInWithPassword,fetch:globalThis.fetch}
+  const wd=Object.getOwnPropertyDescriptor(globalThis,'window'), sd=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  const store=new Map<string,string>(), events=new EventTarget()
+  Object.defineProperty(globalThis,'window',{configurable:true,value:events})
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:(k:string)=>store.get(k)??null,setItem:(k:string,v:string)=>store.set(k,v),removeItem:(k:string)=>store.delete(k)}})
+  const a='00000000-0000-4000-8000-000000000001', b='00000000-0000-4000-8000-000000000002'
+  const expiry=new Date(Date.now()+600000).toISOString()
+  let release: (()=>void)|undefined
+  let attempted=false
+  try {
+    clearStoredSession()
+    store.set(SESSION_KEY,JSON.stringify({userId:a,username:'a',name:'A',studentId:'001',role:'user',loginTime:new Date().toISOString()}))
+    supabase.auth.getUser=(async()=>({data:{user:{id:a}},error:null})) as unknown as typeof supabase.auth.getUser
+    supabase.auth.signOut=(()=>new Promise(resolve=>{release=()=>resolve({error:null})})) as typeof supabase.auth.signOut
+    supabase.rpc=(async(name:string)=>{
+      if(name==='get_current_session_state_v2')return {data:[{id:a,username:'a',name:'A',student_id:'001',role:'user',banned_until:expiry,ban_reason:'**原因**'}],error:null}
+      expect(name).toBe('login_v2')
+      attempted=true
+      return {data:[{id:b,username:'b',name:'B',student_id:'002',role:'user',has_password:true,login_status:'success',banned_until:null}],error:null}
+    }) as unknown as typeof supabase.rpc
+    supabase.auth.signInWithPassword=(async()=>({data:{user:{id:b},session:{access_token:'fixture-b'}},error:null})) as unknown as typeof supabase.auth.signInWithPassword
+    globalThis.fetch=(async()=>new Response(JSON.stringify({ip:'192.0.2.2'}),{status:200})) as typeof fetch
+    const notice=new Promise<unknown>(resolve=>events.addEventListener('user-session-changed',e=>resolve((e as CustomEvent).detail.ban),{once:true}))
+    const checking=tryRestoreSessionFromAuth(true)
+    expect(await notice).toEqual({userId:a,username:'a',until:expiry,reason:'**原因**'})
+    expect(getSession()).toBeNull()
+    const next=login('b','fixture-b')
+    await Promise.resolve()
+    expect(attempted).toBe(false)
+    expect(release).toBeDefined()
+    release!()
+    await checking
+    expect((await next).success).toBe(true)
+    expect(getSession()?.userId).toBe(b)
+  } finally {
+    release?.()
+    clearStoredSession()
+    supabase.rpc=old.rpc;supabase.auth.getUser=old.getUser;supabase.auth.signOut=old.signOut;supabase.auth.signInWithPassword=old.signIn;globalThis.fetch=old.fetch
+    if(wd)Object.defineProperty(globalThis,'window',wd);else Reflect.deleteProperty(globalThis,'window')
+    if(sd)Object.defineProperty(globalThis,'localStorage',sd);else Reflect.deleteProperty(globalThis,'localStorage')
   }
 })
 

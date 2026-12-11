@@ -4,7 +4,7 @@ import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   getSession,
   login,
@@ -13,12 +13,16 @@ import {
   SESSION_CHECK_INTERVAL_MS,
   tryRestoreSessionFromAuth,
   type UserSession,
+  type AccountBan,
+  isAuthTransitionInProgress,
 } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import styles from '@/styles/auth.module.css'
 import { UserColorProvider } from '@/lib/user-colors'
 import { BASE_PATH, SHANGHAI_TIME_ZONE, SUPABASE_URL } from '@/lib/constants'
 import { loadOffline, syncOffline, offlineBridge, getOfflineState, hasCurrentSnapshot, setOfflinePresentation, isOfflinePresentation } from '@/lib/offline'
+import MarkdownIt from 'markdown-it'
+import DOMPurify from 'dompurify'
 import { useBrowserNotifications } from '@/lib/useBrowserNotifications'
 
 /* ==============================================================
@@ -42,7 +46,7 @@ export default function AuthGate({ children }: Props) {
   const [authChecked, setAuthChecked] = useState(false)
   const [presentation, setPresentation] = useState(false)
   const [canPresent, setCanPresent] = useState(false)
-  const [bannedUntil, setBannedUntil] = useState<string | null>(null)
+  const [ban, setBan] = useState<AccountBan | null>(null)
 
   useEffect(() => {
     let active = true
@@ -55,9 +59,9 @@ export default function AuthGate({ children }: Props) {
       return true
     }
     const syncSession = (event: Event) => {
-      const until = (event as CustomEvent<{ bannedUntil?: string }>).detail?.bannedUntil
-      if (until) setBannedUntil(until)
       const next = getSession()
+      const notice = (event as CustomEvent<{ ban?: AccountBan }>).detail?.ban
+      setBan(next ? null : notice ?? null)
       if (!next && !navigator.onLine && showCached()) return
       setSession(next)
     }
@@ -70,7 +74,7 @@ export default function AuthGate({ children }: Props) {
     // 只有 SDK 明确登出时才清理；初始化和临时错误不等于退登。
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'SIGNED_OUT') {
-        if (isOfflinePresentation()) return
+        if (isOfflinePresentation() || isAuthTransitionInProgress()) return
         clearStoredSession()
         if (!navigator.onLine && showCached()) return
         setSession(null)
@@ -169,7 +173,7 @@ export default function AuthGate({ children }: Props) {
   }, [userId])
 
   const handleLoginSuccess = useCallback((s: UserSession) => {
-    setBannedUntil(null)
+    setBan(null)
     setSession(s)
     window.dispatchEvent(new CustomEvent('user-session-changed'))
   }, [])
@@ -178,7 +182,7 @@ export default function AuthGate({ children }: Props) {
   useBrowserNotifications(session?.userId ?? null)
 
   if (!mounted || !authChecked) return <div className={styles.startup} role="status">正在连接社区…</div>
-  if (!session && !presentation) return <LoginScreen key={bannedUntil ?? "login"} initialBannedUntil={bannedUntil} onSuccess={handleLoginSuccess} onPresent={canPresent ? () => {
+  if (!session && !presentation) return <LoginScreen key={ban ? ban.userId + ban.until : "login"} initialBan={ban} onSuccess={handleLoginSuccess} onPresent={canPresent ? () => {
     setOfflinePresentation(true)
     setPresentation(true)
   } : undefined} />
@@ -204,19 +208,37 @@ export default function AuthGate({ children }: Props) {
 
 function LoginScreen({
   onSuccess,
-  initialBannedUntil,
+  initialBan,
   onPresent,
 }: {
   onSuccess: (session: UserSession) => void
-  initialBannedUntil: string | null
+  initialBan: AccountBan | null
   onPresent?: () => void
 }) {
   const [name, setName] = useState('')
   const [credential, setCredential] = useState('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
-  const [bannedUntil, setBannedUntil] = useState<string | null>(initialBannedUntil)
-  const [banDismissed, setBanDismissed] = useState(false)
+  const [ban, setBan] = useState<AccountBan | null>(initialBan)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!ban) return
+    const tick = () => {
+      const current = Date.now()
+      setNow(current)
+      if (Date.parse(ban.until) <= current) setBan(null)
+    }
+    const timer = window.setInterval(tick, 1000)
+    return () => window.clearInterval(timer)
+  }, [ban])
+  const remaining = ban ? Math.max(0, Math.ceil((Date.parse(ban.until) - now) / 1000)) : 0
+  const remainingText = [Math.floor(remaining / 86400) && Math.floor(remaining / 86400) + '天',
+    Math.floor(remaining / 3600) % 24 && Math.floor(remaining / 3600) % 24 + '小时',
+    Math.floor(remaining / 60) % 60 && Math.floor(remaining / 60) % 60 + '分钟',
+    remaining % 60 + '秒'].filter(Boolean).join(' ')
+  const reason = ban?.reason
+  const reasonHtml = useMemo(() => reason?.trim() ? DOMPurify.sanitize(new MarkdownIt({html: false}).render(reason),
+    {FORBID_TAGS: ['img', 'iframe', 'form', 'input'], FORBID_ATTR: ['style']}) : '', [reason])
 
   const { touch, revealAll, isVisible } = useValidationVisibility()
   const nameError = textError(name,20,'姓名或用户名')
@@ -229,7 +251,7 @@ function LoginScreen({
       revealAll()
       if (loading || nameError || credentialError) return
       setMessage(null)
-      setBanDismissed(false)
+      setBan(null)
 
       if (!name.trim()) {
         setMessage({ type: 'error', text: '请输入姓名' })
@@ -241,15 +263,16 @@ function LoginScreen({
       }
 
       setLoading(true)
-      const result = await login(name.trim(), credential.trim())
+      const result = await login(name.trim(), credential.trim()).catch(() => ({ success: false, message: "登录服务暂时不可用，请稍后重试", ban: undefined }))
       setLoading(false)
 
       if (result.success) {
         const s = getSession()
         if (s) onSuccess(s)
       } else {
-        if (result.bannedUntil) {
-          setBannedUntil(result.bannedUntil)
+        if (result.ban) {
+          setNow(Date.now())
+          setBan(result.ban)
         } else {
           setMessage({ type: 'error', text: result.message })
         }
@@ -258,14 +281,15 @@ function LoginScreen({
     [name, credential, onSuccess, loading, nameError, credentialError, revealAll],
   )
 
-  const untilStr = bannedUntil
-    ? new Date(bannedUntil).toLocaleString('zh-CN', {
+  const untilStr = ban
+    ? new Date(ban.until).toLocaleString('zh-CN', {
         timeZone: SHANGHAI_TIME_ZONE,
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',
         hour: '2-digit',
         minute: '2-digit',
+        second: '2-digit',
         hour12: false,
       })
     : ''
@@ -287,7 +311,8 @@ function LoginScreen({
               type="text"
               placeholder="真实姓名或用户名"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              disabled={loading}
+              onChange={(e) => { setName(e.target.value); setBan(null); setMessage(null) }}
               {...invalidField(nameError, showNameError)}
               onFocus={() => touch('name')}
             />
@@ -301,6 +326,7 @@ function LoginScreen({
               type="password"
               placeholder="未设密码则填 8 位学号，已设密码则填密码"
               value={credential}
+              disabled={loading}
               onChange={(e) => setCredential(e.target.value)}
               {...invalidField(credentialError, showCredentialError)}
               onFocus={() => touch('credential')}
@@ -326,23 +352,21 @@ function LoginScreen({
       </div>
 
       {/* 封禁弹窗 */}
-      {bannedUntil && !banDismissed && (
+      {ban && remaining > 0 && (
         <div className={styles.banOverlay}>
           <div className={styles.banModal}>
             <div className={styles.banIcon}>🚫</div>
             <h2 className={styles.banTitle}>账号已被封禁</h2>
-            <p className={styles.banBody}>
-              您因恶意盗号被封禁 3 天
-            </p>
+            <p className={styles.banBody}>账号：{ban.username}</p>
+            {reasonHtml && <div className={styles.banReason} dangerouslySetInnerHTML={{__html: reasonHtml}} />}
             <p className={styles.banExpiry}>
-              至 {untilStr} 解禁
+              至 {untilStr}（北京时间）解禁<br />剩余 {remainingText}
             </p>
-            <p className={styles.banWarning}>下不为例</p>
             <button
               className={styles.banDismissBtn}
-              onClick={() => setBanDismissed(true)}
+              onClick={() => { setBan(null); setCredential("") }}
             >
-              我知道了
+              返回登录 / 切换账号
             </button>
           </div>
         </div>
