@@ -1,5 +1,6 @@
 'use client'
 
+import CommunityTime from '@/components/CommunityTime'
 import { integerError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -9,6 +10,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
+import { faFilter, faClipboardCheck } from '@fortawesome/free-solid-svg-icons'
+import { WikiActivityHeader, WikiActivityRefresh, WikiActivityFooter, WikiActivityGroups, WikiActivityEvent } from '@/components/WikiActivityPanel'
+import activity from '@/styles/wiki-activity.module.css'
 import WikiContent from '@/components/WikiContent'
 import { wikiHistoryHref } from '@/lib/wiki-collaboration'
 import Link from 'next/link'
@@ -45,9 +49,9 @@ const MarkdownEditor = dynamic(
 export default function AdminRevisionsPage() {
     const router = useRouter()
     const searchParams = useSearchParams()
-    const tab = searchParams.get('tab') || 'revisions'
-    const selectedId = searchParams.get('id') || ''
     const prSelectedId = searchParams.get('rid') || ''
+    const selectedId = prSelectedId ? '' : searchParams.get('id') || ''
+    const [kind, setKind] = useState('')
 
     const [session] = useState(getSession())
     const isAdmin = !!session && isAdminRole(session.role)
@@ -55,7 +59,7 @@ export default function AdminRevisionsPage() {
 
     // ── 编辑修订审核流 ──
     const revisions = useReviewFlow<WikiRevision, RevisionDetail>({
-        active: true,
+        active: !prSelectedId,
         enabled: isAdmin,
         selectedId,
         fetchList: fetchPendingRevisions,
@@ -68,20 +72,20 @@ export default function AdminRevisionsPage() {
 
     // ── 新建页面请求审核流 ──
     const requests = useReviewFlow<PageRequest, PageRequestDetail>({
-        active: tab === 'requests',
+        active: !selectedId,
         enabled: isAdmin,
         selectedId: prSelectedId,
         fetchList: fetchPendingPageRequests,
         fetchDetail: fetchPageRequestDetail,
         initDraft: (d) => ({ title: d.title, content: d.content }),
         defaultPoints: 20,
-        onSettled: () => router.replace('/admin/revisions?tab=requests'),
+        onSettled: () => router.replace('/admin/revisions'),
     })
     const { draft: prDraft, setDraft: setPrDraft, comment: prComment, setComment: setPrComment } = requests
 
     // 详情加载后拉取 _assets/ 图片（预览面板渲染 DB 图片；沿父 slug 向上遍历，与 WikiContent 同规则）
     useEffect(() => {
-        const slug = revisions.detail?.slug ?? requests.detail?.slug
+        const slug = selectedId ? revisions.detail?.slug : prSelectedId ? requests.detail?.slug : undefined
         if (!slug) return
         let alive = true
         const segments = slug.split('/')
@@ -96,7 +100,7 @@ export default function AdminRevisionsPage() {
             if (alive) setAssetsMap(Object.fromEntries(merged))
         })()
         return () => { alive = false }
-    }, [revisions.detail?.slug, requests.detail?.slug])
+    }, [selectedId, prSelectedId, revisions.detail?.slug, requests.detail?.slug])
 
     // ── Diff（仅编辑修订）──
     const diffLines: DiffLine[] = useMemo(() => {
@@ -147,32 +151,12 @@ export default function AdminRevisionsPage() {
     const rejectRequest = () =>
         requests.act('reject', (id, _d, c) => rejectPageRequest(id, c.trim()))
 
-    const selectRevision = useCallback((id: string) => {
-        revisions.open(id)
-        router.replace(`/admin/revisions?id=${id}`)
-    }, [revisions, router])
-
-    const selectPr = useCallback((id: string) => {
-        requests.open(id)
-        router.replace(`/admin/revisions?tab=requests&rid=${id}`)
-    }, [requests, router])
-
-    const backToList = useCallback(() => {
+    const backToList = () => {
         revisions.close()
+        requests.close()
         router.replace('/admin/revisions')
-    }, [revisions, router])
-
-    const backToPrList = useCallback(() => {
-        requests.close()
-        router.replace('/admin/revisions?tab=requests')
-    }, [requests, router])
-
-    const switchTab = useCallback((t: string) => {
-        revisions.close()
-        requests.close()
-        const suffix = t === 'requests' ? '?tab=requests' : ''
-        router.replace(`/admin/revisions${suffix}`)
-    }, [revisions, requests, router])
+    }
+    const backToPrList = backToList
 
     if (!session) return <div className={styles.page}><p className={styles.error}>请先登录</p></div>
     if (!isAdmin) return <div className={styles.page}><p className={styles.error}>无权限</p></div>
@@ -180,25 +164,52 @@ export default function AdminRevisionsPage() {
     // ==============================================================
     //  渲染：审核管理
     // ==============================================================
+    if (!selectedId && !prSelectedId) return renderList()
+
     return (
-        <div className={selectedId || prSelectedId ? `${styles.page} ${styles.pageWide}` : styles.page}>
+        <div className={`${styles.page} ${styles.pageWide}`}>
             <div className={forumStyles.header}>
                 <h2><FaIcon name="gavel" /> 审核管理</h2>
             </div>
-
-            {/* ── Tab 导航 ── */}
-            <div className={styles.tabNav}>
-                <TabButton active={tab !== 'requests'} onClick={() => switchTab('revisions')}>
-                    <FaIcon name="pen" /> 编辑审核
-                </TabButton>
-                <TabButton active={tab === 'requests'} onClick={() => switchTab('requests')}>
-                    <FaIcon name="plus" /> 新建页面审核
-                </TabButton>
-            </div>
-
-            {tab === 'requests' ? renderPrPanel() : renderRevisionPanel()}
+            {prSelectedId ? renderPrPanel() : renderRevisionPanel()}
         </div>
     )
+
+    function renderList() {
+        const rows = [
+            ...revisions.items.map(row => ({ kind: 'edit' as const, row })),
+            ...requests.items.map(row => ({ kind: 'create' as const, row })),
+        ].sort((a, b) => Date.parse(b.row.created_at) - Date.parse(a.row.created_at) || a.row.id.localeCompare(b.row.id))
+        const visible = kind ? rows.filter(item => item.kind === kind) : rows
+        const busy = revisions.loading || requests.loading
+        const error = [revisions.error, requests.error].filter(Boolean).join('；')
+        const reload = () => { revisions.reload(); requests.reload() }
+        return <main className={activity.page}>
+            <WikiActivityHeader title="审核管理" icon="gavel" description="查看并处理待审核的 Wiki 申请。"
+                action={<WikiActivityRefresh busy={busy} onClick={reload} />} />
+            <div className={activity.changesToolbar}>
+                <div className={activity.sectionHeading}><h3>待审核</h3>{!busy && !error && <span>{rows.length} 条</span>}</div>
+                <label className={activity.filter}><FaIcon name={faFilter} /><span>类型</span>
+                    <select aria-label="类型" value={kind} onChange={event => setKind(event.target.value)}>
+                        <option value="">全部</option><option value="create">新建</option><option value="edit">修改</option>
+                    </select>
+                </label>
+            </div>
+            <WikiActivityGroups rows={visible} dateOf={item => item.row.created_at} keyOf={item => item.kind + ':' + item.row.id}
+                renderRow={item => {
+                    const row = item.row
+                    const rev = 'base_revision' in row ? row : null
+                    const href = item.kind === 'create' ? '/admin/revisions?rid=' + encodeURIComponent(row.id) : '/admin/revisions?id=' + encodeURIComponent(row.id)
+                    return <WikiActivityEvent kind={item.kind} title={rev?.page_title ?? row.title} href={href} date={row.created_at}
+                        detail={<>{rev && <span className={activity.revision}>#{rev.base_revision} → #{rev.current_revision}</span>}{rev?.is_conflict && <span className={styles.conflictTag}>基于旧版本</span>}</>}
+                        meta={<><span><UserName userId={row.author_id} username={row.author_username} /></span>{!rev && <span>{row.slug}</span>}</>}
+                        action={<Link className={activity.openPage} href={href}><span>审核</span><FaIcon name="chevron-right" /></Link>} />
+                }} />
+            <WikiActivityFooter busy={busy} error={error} more={false} count={visible.length}
+                empty={<><FaIcon name={faClipboardCheck} /><strong>{kind ? '暂无该类型的待审核申请' : '暂无待审核申请'}</strong></>}
+                onMore={() => {}} onRetry={reload} />
+        </main>
+    }
 
     // ==============================================================
     //  编辑审核面板（详情含双栏编辑器 + Diff）
@@ -225,7 +236,7 @@ export default function AdminRevisionsPage() {
                             </h2>
                             <div className={styles.reviewMeta}>
                                 <UserName username={detail.author_username} userId={detail.author_id} />
-                                <span>提交于 {formatTime(detail.created_at)}</span>
+                                <span>提交于 <CommunityTime value={detail.created_at}/></span>
                                 <span>基于 #{detail.base_revision}，当前 #{detail.current_revision}</span>
                             </div>
                         </div>
@@ -293,50 +304,7 @@ export default function AdminRevisionsPage() {
             )
         }
 
-        // ── 列表模式 ──
-        const { items, loading, error } = revisions
-        return (
-            <>
-                {loading ? (
-                    <p className={styles.loading}>加载中…</p>
-                ) : error ? (
-                    <p className={styles.error}>❌ {error}</p>
-                ) : items.length === 0 ? (
-                    <div className={styles.empty}>
-                        <div className={styles.emptyIcon}>✅</div>
-                        <div className={styles.emptyText}>没有待审核的编辑</div>
-                    </div>
-                ) : (
-                    <div className={styles.revisionList}>
-                        {items.map((rev) => (
-                            <div
-                                key={rev.id}
-                                className={`${styles.revisionCard} ${rev.is_conflict ? styles.revisionCardConflict : ''}`}
-                                onClick={() => selectRevision(rev.id)}
-                            >
-                                <div className={styles.revisionInfo}>
-                                    <div className={styles.revisionTitle}>
-                                        {rev.title}
-                                        {rev.is_conflict && <span className={`${styles.badge} ${styles.badgeConflict}`} style={{ marginLeft: 8 }}>基于旧版本</span>}
-                                    </div>
-                                    <div className={styles.revisionMeta}>
-                                        <UserName username={rev.author_username} userId={rev.author_id} />
-                                        <span>在</span>
-                                        <span className={styles.revisionPage}>{rev.page_title}</span>
-                                        <span>· {formatTime(rev.created_at)}</span>
-                                        <span>· #{rev.base_revision}→#{rev.current_revision}</span>
-                                    </div>
-                                </div>
-                                <div className={styles.revisionActions}>
-                                    <span className={`${styles.badge} ${styles.badgePending}`}>待审核</span>
-                                    <FaIcon name="chevron-right" className={styles.chevron} />
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </>
-        )
+        return null
     }
 
     // ==============================================================
@@ -363,7 +331,7 @@ export default function AdminRevisionsPage() {
                             </h2>
                             <div className={styles.reviewMeta}>
                                 <UserName username={detail.author_username} userId={detail.author_id} />
-                                <span>提交于 {formatTime(detail.created_at)}</span>
+                                <span>提交于 <CommunityTime value={detail.created_at}/></span>
                                 <span style={{ fontFamily: 'monospace', color: 'var(--color-primary)' }}>
                                     /wiki/{detail.slug}
                                 </span>
@@ -408,49 +376,7 @@ export default function AdminRevisionsPage() {
             )
         }
 
-        // ── 列表模式 ──
-        const { items, loading, error } = requests
-        return (
-            <>
-                {loading ? (
-                    <p className={styles.loading}>加载中…</p>
-                ) : error ? (
-                    <p className={styles.error}>❌ {error}</p>
-                ) : items.length === 0 ? (
-                    <div className={styles.empty}>
-                        <div className={styles.emptyIcon}>📭</div>
-                        <div className={styles.emptyText}>没有待审核的新建页面请求</div>
-                    </div>
-                ) : (
-                    <div className={styles.revisionList}>
-                        {items.map((req) => (
-                            <div
-                                key={req.id}
-                                className={styles.revisionCard}
-                                onClick={() => selectPr(req.id)}
-                            >
-                                <div className={styles.revisionInfo}>
-                                    <div className={styles.revisionTitle}>
-                                        <span style={{ marginRight: 6, fontSize: '0.8rem' }}><FaIcon name="plus" /></span>
-                                        {req.title}
-                                    </div>
-                                    <div className={styles.revisionMeta}>
-                                        <UserName username={req.author_username} userId={req.author_id} />
-                                        <span>新建</span>
-                                        <span className={styles.revisionPage}>{req.slug}</span>
-                                        <span>· {formatTime(req.created_at)}</span>
-                                    </div>
-                                </div>
-                                <div className={styles.revisionActions}>
-                                    <span className={`${styles.badge} ${styles.badgePending}`}>待审核</span>
-                                    <FaIcon name="chevron-right" className={styles.chevron} />
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </>
-        )
+        return null
     }
 }
 
@@ -500,30 +426,4 @@ function ReviewActionBar({ comment, onCommentChange, points, onPointsChange, onR
             </button>
         </div>
     )
-}
-
-// ── Tab 按钮组件 ──
-function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-    return (
-        <button
-            onClick={onClick}
-            className={`${styles.tabBtn} ${active ? styles.tabBtnActive : ''}`}
-        >
-            {children}
-        </button>
-    )
-}
-
-function formatTime(dateStr: string): string {
-    const d = new Date(dateStr)
-    const now = new Date()
-    const diff = now.getTime() - d.getTime()
-    const mins = Math.floor(diff / 60000)
-    if (mins < 1) return '刚刚'
-    if (mins < 60) return `${mins} 分钟前`
-    const hrs = Math.floor(mins / 60)
-    if (hrs < 24) return `${hrs} 小时前`
-    const days = Math.floor(hrs / 24)
-    if (days < 30) return `${days} 天前`
-    return d.toLocaleDateString('zh-CN')
 }

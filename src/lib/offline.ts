@@ -1,5 +1,6 @@
 'use client'
 
+import { COMMUNITY_REQUEST_TIMEOUT_MS } from './network-policy'
 import { communityUsers, isGhostUser } from './ghost-users'
 import { wikiAliasValues } from './wiki-frontmatter'
 import { canonicalResourceUrl, attachmentToken, isProjectResource, collectResources, downloadResource, emptyResources, type ResourceSpec, type ResourceEntry, type ResourceStatus } from './offline-resources'
@@ -143,7 +144,7 @@ export async function syncOffline() {
       const wikiSlugs = new Set(snapshot.wiki.map(w=>w.slug))
       snapshot.wikiVersions = snapshot.wikiVersions.filter(v=>wikiSlugs.has(v.slug))
       // Keep only the initials of users included in the public snapshot.
-      const initialsResult = await supabase.rpc('get_all_pinyin_initials').abortSignal(AbortSignal.timeout(15000))
+      const initialsResult = await supabase.rpc('get_all_pinyin_initials').abortSignal(AbortSignal.timeout(COMMUNITY_REQUEST_TIMEOUT_MS))
       const publicNames = new Set(snapshot.users.map(u=>u.name))
       snapshot.pinyinInitials = (initialsResult.error
         ? state.snapshot?.pinyinInitials ?? []
@@ -156,7 +157,7 @@ export async function syncOffline() {
       const statuses:Row[]=[]
       let statusError=''
       for(let i=0;i<tokens.length;i+=100) {
-        const result=await supabase.rpc('get_file_link_statuses',{p_share_tokens:tokens.slice(i,i+100)}).abortSignal(AbortSignal.timeout(30000))
+        const result=await supabase.rpc('get_file_link_statuses',{p_share_tokens:tokens.slice(i,i+100)}).abortSignal(AbortSignal.timeout(COMMUNITY_REQUEST_TIMEOUT_MS))
         if(result.error){statusError='部分附件状态未能确认，本次不会保存这些附件';continue}
         statuses.push(...(result.data??[]))
       }
@@ -214,7 +215,7 @@ export function offlineResult(s: Snapshot, name: string, p: Row): unknown {
   }
   const groupFor = (a: Row) => groups.find(g=>g.members.includes(a.id))
   const meta = (g: Row) => ({collection_key:g.author_id+':'+g.prefix,collection_prefix:g.prefix,collection_title:g.title,collection_article_count:g.members.length})
-  const comments = (source: string, target: string) => s.comments.filter(c => c.source === source && c.target === target).sort(dateSort).map(({ source: _s, target: _t, ...row }) => row)
+  const comments = (source: string, target: string) => s.comments.filter(c => c.source === source && c.target === target).sort(dateSort).map(c => { const row = {...c}; delete row.source; delete row.target; return row })
   // Match the server's descending (timestamp, UUID) cursor, not an offset.
   const benbenRows = () => (s.benben ?? []).map((b):Row=>({...b,liked_by_me:false,is_mine:false,can_delete:false})).sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)) || String(b.id).localeCompare(String(a.id)))
   switch (name) {

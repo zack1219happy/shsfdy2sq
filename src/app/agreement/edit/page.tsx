@@ -1,5 +1,8 @@
 'use client'
 
+import { useSubmissionOwner } from '@/hooks/useSubmissionOwner'
+import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
+
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -11,7 +14,7 @@ import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
 import { getSession, tryRestoreSessionFromAuth } from '@/lib/auth'
 import { fetchAgreementPage, updateAgreementPage } from '@/lib/agreement-api'
-import { showWarningToast } from '@/lib/toast'
+import { showSuccessToast } from '@/lib/toast'
 import styles from '@/styles/wiki-edit.module.css'
 import forumStyles from '@/styles/forum.module.css'
 
@@ -21,6 +24,11 @@ const MarkdownEditor = dynamic(
 )
 
 export default function AgreementEditPage() {
+  const target = useSearchParams().get('slug') || ''
+  return <AgreementEditPageInner key={target} />
+}
+
+function AgreementEditPageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const slug = searchParams.get('slug') || ''
@@ -36,6 +44,10 @@ export default function AgreementEditPage() {
   const showContentError = isVisible('content')
 
   const isAdmin = session && isAdminRole(session.role)
+  const [base, setBase] = useState<{title:string;content:string}|null>(null)
+  const draftKey = `agreement_edit_${slug}`
+  const { clearDraft } = useAutoSave({key:draftKey,data:{title,content},active:!!isAdmin && !loading && !!base,
+    enabled:!!base && (title!==base.title || content!==base.content)})
 
   useEffect(() => {
     tryRestoreSessionFromAuth().then(() => {
@@ -50,38 +62,46 @@ export default function AgreementEditPage() {
 
   useEffect(() => {
     if (!slug || !isAdmin) return
+    let active = true
     ;(async () => {
       try {
         const page = await fetchAgreementPage(slug)
+        if (!active) return
         if (page) {
-          setTitle(page.title)
-          setContent(page.content)
+          setBase({title:page.title,content:page.content})
+          const draft = loadDraft<{title:string;content:string}>(draftKey)
+          setTitle(draft?.title ?? page.title)
+          setContent(draft?.content ?? page.content)
         } else {
           setError('页面不存在')
         }
       } catch (e) {
-        setError((e as { message?: string })?.message || '加载失败')
+        if(active)setError((e as { message?: string })?.message || '加载失败')
       } finally {
-        setLoading(false)
+        if(active)setLoading(false)
       }
     })()
-  }, [slug, isAdmin])
+    return ()=>{active=false}
+  }, [slug, isAdmin,draftKey])
 
+  const captureOwner=useSubmissionOwner()
   const handleSave = useCallback(async () => {
     revealAll()
     if (!slug || textError(title,100,'标题') || !content.trim() || submitting) return
+    const ownsView=captureOwner()
     setSubmitting(true)
     setError(null)
     try {
       await updateAgreementPage(slug, title.trim(), content.trim())
-      showWarningToast('已保存 ✅')
-      router.push(`/agreement/${slug}`)
+      clearDraft()
+      showSuccessToast('已保存')
+      if(ownsView()) router.push(`/agreement/${slug}`)
     } catch (e) {
       setError((e as { message?: string })?.message || '保存失败')
     } finally {
       setSubmitting(false)
     }
-  }, [slug, title, content, submitting, router, revealAll])
+  }, [captureOwner, slug, title, content, submitting, router, revealAll, clearDraft])
 
   if (!session) {
     return (

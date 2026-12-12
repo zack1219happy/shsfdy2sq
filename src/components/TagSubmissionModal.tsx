@@ -1,13 +1,17 @@
 'use client'
 
 import { textError, integerError, invalidField } from '@/lib/form-validation'
+import { showSuccessToast } from '@/lib/toast'
+import Modal, { ModalActions } from '@/components/Modal'
+import modalStyles from '@/styles/modal.module.css'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useCallback, useState } from 'react'
+import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
+import type { TagSubmission } from '@/types/gist'
 import { submitTagSubmission } from '@/lib/api/shop'
 import { tagStyle } from '@/lib/tag-style'
-import forumStyles from '@/styles/forum.module.css'
 
 /**
  * TagSubmissionModal — 标签投稿弹窗
@@ -15,13 +19,16 @@ import forumStyles from '@/styles/forum.module.css'
  * 用户输入标签文字（≤7 字，中文算 1）、价格、颜色后提交，进入待审核。
  * 颜色不做 CSS 配置器，提供外链 https://cssgradient.io/ 引导生成。
  */
-export default function TagSubmissionModal({ onClose }: { onClose: () => void }) {
-  const [value, setValue] = useState('')
-  const [price, setPrice] = useState('')
-  const [tagColor, setTagColor] = useState('')
+export default function TagSubmissionModal({ onClose, initial, onSubmitted }: { onClose: () => void; initial?: TagSubmission; onSubmitted?: () => void }) {
+  const draftKey = 'tag_submission:' + (initial?.id ?? 'new')
+  const [draft] = useState(() => loadDraft<{value:string;price:string;tagColor:string}>(draftKey))
+  const [value, setValue] = useState(draft?.value ?? initial?.value ?? '')
+  const [price, setPrice] = useState(draft?.price ?? (initial ? String(initial.price) : ''))
+  const [tagColor, setTagColor] = useState(draft?.tagColor ?? initial?.tag_color ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const { clearDraft } = useAutoSave({key:draftKey,data:{value,price,tagColor},enabled:!!(value || price || tagColor),active:!done})
 
   const valueError=textError(value,7,'标签文字')
   const priceError=integerError(price,1)
@@ -55,41 +62,27 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
         setSubmitting(false)
         return
       }
-      setDone(true)
+      const cleared = clearDraft()
+      if (cleared) setDone(true)
+      else showSuccessToast('投稿已提交，后续修改已保留')
+      setSubmitting(false)
+      onSubmitted?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : '提交失败')
       setSubmitting(false)
     }
-  }, [value, price, tagColor, submitting, valueError, priceError, revealAll])
+  }, [value, price, tagColor, submitting, valueError, priceError, revealAll, clearDraft, onSubmitted])
 
   return (
-    <div className={forumStyles.modalOverlay} onClick={() => { if (!submitting && !done) onClose() }}>
-      <div
-        className={forumStyles.visibilityModal}
-        onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 440 }}
-      >
-        <div className={forumStyles.visibilityModalHeader}>
-          <h3>没有想要的标签？投稿一个！</h3>
-          <button
-            type="button"
-            className={forumStyles.visibilityModalClose}
-            onClick={onClose}
-            disabled={submitting}
-            style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: 'var(--color-text-light)' }}
-          >
-            ✕
-          </button>
-        </div>
-
+    <Modal title={initial ? '修改后重新投稿' : '投稿新标签'} onClose={onClose} busy={submitting} size="normal">
         {done ? (
-          <div style={{ padding: '24px 20px', textAlign: 'center' }}>
+          <div style={{ padding: '12px 0', textAlign: 'center' }}>
             <p style={{ fontSize: '1.1rem', margin: '0 0 8px' }}>🎉 投稿成功</p>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', margin: 0 }}>
               已进入待审核，审核通过后就能在商城购买了。
             </p>
             <button
-              className={`${forumStyles.btn} ${forumStyles.btnPrimary}`}
+              className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnConfirm}`}
               style={{ marginTop: 16 }}
               onClick={onClose}
             >
@@ -97,7 +90,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
             </button>
           </div>
         ) : (
-          <div style={{ padding: '8px 20px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {/* 标签文字 */}
             <div>
               <label style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--color-text-secondary)', display: 'block', marginBottom: 4 }}>
@@ -166,6 +159,7 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
                   placeholder="颜色值，如 #ff69b4 或渐变"
                   style={{
                     flex: 1,
+                    minWidth: 0,
                     boxSizing: 'border-box',
                     padding: '8px 12px',
                     border: '1px solid var(--color-border)',
@@ -201,17 +195,16 @@ export default function TagSubmissionModal({ onClose }: { onClose: () => void })
               <p style={{ margin: 0, fontSize: '0.85rem', color: '#dc2626' }}>❌ {error}</p>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-              <button className={`${forumStyles.btn} ${forumStyles.btnOutline}`} onClick={onClose} disabled={submitting}>
+            <ModalActions>
+              <button className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnCancel}`} onClick={onClose} disabled={submitting}>
                 取消
               </button>
-              <button className={`${forumStyles.btn} ${forumStyles.btnPrimary}`} onClick={handleSubmit} disabled={submitting}>
+              <button className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnConfirm}`} onClick={handleSubmit} disabled={submitting}>
                 {submitting ? '提交中…' : '提交审核'}
               </button>
-            </div>
+            </ModalActions>
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   )
 }

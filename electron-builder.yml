@@ -1,6 +1,6 @@
 # ============================================
 # Electron 桌面版打包配置
-# Windows x64 便携版 / 安装版 + Linux x64 / ARM64 deb
+# Windows x64 便携版 / 安装版 + Linux ARM64 deb
 # ============================================
 appId: shsfdy2sq
 productName: 二旦社区
@@ -39,7 +39,6 @@ linux:
   target:
     - target: deb
       arch:
-        - x64
         - arm64
   icon: build_resources/community-icon.png
   artifactName: "上中二旦社区-${version}-linux_${arch}.${ext}"

@@ -6,6 +6,7 @@ import FilePad from '@/components/FilePad'
 import AuthGate from '@/components/AuthGate'
 import { NavigationHistory } from '@/components/NavigationHistory'
 import ImageModal from '@/components/ImageModal'
+import { ContextMenuHost } from '@/components/ContextMenu'
 import { EmojiDialogHost } from '@/components/EmojiDialogHost'
 import ToastProvider from '@/components/ToastProvider'
 import ExternalLinkHandler from '@/components/ExternalLinkHandler'
@@ -43,6 +44,7 @@ export default async function RootLayout({
           <FilePad />
           <ImageModal />
           <EmojiDialogHost />
+          <ContextMenuHost />
           <NavigationHistory />
           <div
             className="content-area"

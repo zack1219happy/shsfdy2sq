@@ -10,6 +10,7 @@ interface RealtimeMessageRow {
     content: string
     created_at: string
     recalled_at: string | null
+    client_request_id?: string | null
 }
 
 /**

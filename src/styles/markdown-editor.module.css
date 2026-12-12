@@ -234,102 +234,13 @@
 
 .previewContent {
   padding: 16px 20px;
-  max-width: var(--content-max-width);
+  width: 100%;
+  max-width: none;
+  min-width: 0;
   word-wrap: break-word;
 }
 
 /* ---------- 对话框 ---------- */
-.dialogOverlay {
-  position: fixed;
-  z-index: 9998;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.dialog {
-  width: 480px;
-  max-width: 90vw;
-  max-height: 80vh;
-  background: var(--color-bg);
-  border-radius: var(--border-radius);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.dialogHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--color-border);
-  font-size: 15px;
-  color: var(--color-text);
-}
-
-.dialogClose {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--color-text-light);
-  font-size: 18px;
-  padding: 4px;
-  line-height: 1;
-  border-radius: var(--border-radius);
-}
-
-.dialogClose:hover {
-  color: var(--color-text);
-  background: var(--color-hover-bg);
-}
-
-.dialogBody {
-  padding: 16px 20px;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.dialogFooter {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--color-border);
-}
-
-.dialogBtn {
-  min-width: 75px;
-  padding: 7px 16px;
-  border-radius: var(--border-radius);
-  cursor: pointer;
-  font-size: 14px;
-  border: 1px solid var(--color-border);
-  transition: border-color 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out;
-}
-
-.dialogBtnCancel {
-  background: var(--color-bg);
-  color: var(--color-text-secondary);
-}
-
-.dialogBtnCancel:hover {
-  background: var(--color-hover-bg);
-}
-
-.dialogBtnConfirm {
-  background: var(--color-primary);
-  color: white;
-  border-color: var(--color-primary);
-}
-
-.dialogBtnConfirm:hover {
-  background: var(--color-primary-hover);
-}
-
 /* ---------- 表单 ---------- */
 .form {
   display: flex;
@@ -514,12 +425,6 @@
   color: var(--color-text-light);
 }
 
-.uploadActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding-top: 4px;
-}
 
 
 /* ---------- 文件槽状态 ---------- */
@@ -552,5 +457,62 @@
 .formatColumns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .formatColumns label { display: grid; gap: 6px; min-width: 0; font-size: .88rem; }
 .formatColumns textarea { width: 100%; min-width: 0; box-sizing: border-box; min-height: 180px; height: min(32vh,300px); padding: 9px; resize: vertical; font: inherit; line-height: 1.5; color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--border-radius); }
-.formatActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 @media (max-width: 600px) { .formatColumns { grid-template-columns: minmax(0,1fr); } .formatColumns textarea { min-height: 95px; height: 17vh; } }
+
+/* Sandbox source editing uses the shared dialog and buttons. */
+.sandboxSourceForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sandboxSourceToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sandboxSourceToolbar .select {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 180px;
+  box-sizing: border-box;
+}
+
+.sandboxImportBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.sandboxSourceCode {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: min(50dvh, 460px);
+  min-height: 140px;
+  padding: 12px;
+  line-height: 1.6;
+  resize: vertical;
+  tab-size: 2;
+}
+
+
+.sandboxSourceError {
+  margin: 0;
+  color: var(--color-danger, #d44);
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .dialogWide .dialogBody { padding: 12px; }
+  .sandboxSourceForm { gap: 12px; }
+  .sandboxSourceCode { height: 44dvh; }
+}

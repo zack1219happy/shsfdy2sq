@@ -64,7 +64,7 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
     // 表情库 / 用户名白名单就绪后重渲染
     const ctxVersion = useContentContextVersion()
     useEmojiLibrary(contextUserId)
-    const emojiMenu = useEmojiContextMenu(ref)
+    useEmojiContextMenu(ref)
     const basePath = BASE_PATH
     const [assetMap, setAssetMap] = useState<Map<string, string> | null>(null)
 
@@ -204,7 +204,7 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
                         : <div key={seg.id} dangerouslySetInnerHTML={{ __html: seg.content }} />
                 )}
             </div>
-            {emojiMenu}
+
             {mentionPortals}
         </>
     )

@@ -7,11 +7,12 @@
    散表情 / 我创建的包 / 订阅来的包三块；订阅来的包只读。
    ============================================ */
 
+import { formatCalendarDate } from '@/lib/datetime'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import { getSession } from '@/lib/auth'
-import { showWarningToast } from '@/lib/toast'
+import { confirmAction, showErrorToast, showSuccessToast } from '@/lib/toast'
 import { loadLibrary } from '@/lib/emoji/store'
 import { useEmojiLibrary } from '@/lib/emoji/use-emoji-context'
 import {
@@ -27,13 +28,8 @@ import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 import styles from '@/styles/emoji.module.css'
 import type { EmojiItem, EmojiPack } from '@/lib/emoji/types'
 
-const DATE_FMT: Intl.DateTimeFormatOptions = { month: '2-digit', day: '2-digit' }
 
-function formatDate(value: string): string {
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('zh-CN', DATE_FMT)
-}
+
 
 export default function EmojiManagePage() {
   const router = useRouter()
@@ -72,15 +68,15 @@ export default function EmojiManagePage() {
   const handleCreatePack = async () => {
     revealAll()
     const problem = checkNameError(packName, takenNames)
-    if (problem) { showWarningToast(problem); return }
+    if (problem) return
     setBusy(true)
     try {
       await createEmojiPack(packName)
       setPackName('')
       setMode('search')
-      showWarningToast('表情包已创建')
+      showSuccessToast('表情包已创建')
     } catch (e) {
-      showWarningToast((e as Error).message || '创建失败')
+      showErrorToast((e as Error).message || '创建失败')
     } finally {
       setBusy(false)
     }
@@ -90,26 +86,26 @@ export default function EmojiManagePage() {
     try {
       await setEmojiPack(emoji.id, packId)
     } catch (e) {
-      showWarningToast((e as Error).message || '操作失败')
+      showErrorToast((e as Error).message || '操作失败')
     }
   }
 
   const handleDelete = async (id: string, label: string) => {
-    if (!window.confirm(`确定删除「${label}」？订阅它的人会自动失去这个表情。`)) return
+    if (!await confirmAction({ title: `删除「${label}」？`, message: '订阅它的人会自动失去这个表情。', confirmLabel: '删除', destructive: true })) return
     try {
       await deleteEmoji(id)
     } catch (e) {
-      showWarningToast((e as Error).message || '删除失败')
+      showErrorToast((e as Error).message || '删除失败')
     }
   }
 
   const handleUnsubscribe = async (pack: EmojiPack) => {
     if (!pack.subscription_id) return
-    if (!window.confirm(`不再订阅《${pack.name}》？`)) return
+    if (!await confirmAction({ title: `不再订阅《${pack.name}》？`, confirmLabel: '取消订阅' })) return
     try {
       await unsubscribePack(pack.subscription_id)
     } catch (e) {
-      showWarningToast((e as Error).message || '退订失败')
+      showErrorToast((e as Error).message || '退订失败')
     }
   }
 
@@ -303,7 +299,7 @@ function PackCard({ pack, mine, packOptions, onMove, onDelete, onUnsubscribe }: 
           {pack.subscribed && <span className={styles.subscribedTag}>订阅</span>}
         </span>
         <span className={styles.packMeta}>
-          {formatDate(pack.created_at)} · 添加 {pack.subscribers}
+          {formatCalendarDate(pack.created_at)} · 添加 {pack.subscribers}
           {mine && (
             <button
               type="button"
@@ -452,7 +448,7 @@ function UploadPanel({ takenNames, packs, onDone }: {
     setBusy(true)
     try {
       await uploadEmoji({ name, url: prepared.url, hash: prepared.hash, packId: packId || null })
-      showWarningToast('表情已加入')
+      showSuccessToast('表情已加入')
       setName('')
       setPrepared(null)
       reset()

@@ -1,7 +1,7 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import styles from '@/styles/dm.module.css'
 
 const MarkdownEditor = dynamic(
@@ -13,19 +13,18 @@ const MarkdownEditor = dynamic(
 export default function DmComposer({ value, onChange, onSubmit, sending }: {
     value: string
     onChange: (v: string) => void
-    onSubmit: () => void
+    onSubmit: (text: string) => boolean
     sending?: boolean
 }) {
-    const editorRoot = useRef<HTMLDivElement>(null)
-    const send = () => {
-        if (sending || !value.trim()) return
-        onSubmit()
-        // Keyboard submit retains the same view. Mouse submit returns focus to it.
-        editorRoot.current?.querySelector<HTMLElement>('.cm-content')?.focus({ preventScroll: true })
-    }
+    const submitRef = useRef<{ submit: () => void }>(null)
+    const accept = useCallback((text: string) => {
+        if (sending || !text.trim()) return false
+        return onSubmit(text)
+    }, [sending, onSubmit])
+    const send = () => submitRef.current?.submit()
     return (
         <div className={styles.inputArea}>
-            <div className={styles.editorWrap} ref={editorRoot}>
+            <div className={styles.editorWrap}>
                 <span className={styles.editorHint}>Ctrl+Enter 发送</span>
                 <MarkdownEditor
                     value={value}
@@ -33,7 +32,8 @@ export default function DmComposer({ value, onChange, onSubmit, sending }: {
                     config={{ preview: false, fullScreen: false, scrollSync: false }}
                     className={styles.editorInner}
                     previewClassName={styles.editorPreviewContent}
-                    onSubmit={send}
+                    onSubmit={accept}
+                    submitRef={submitRef}
                 />
             </div>
             <div className={styles.inputActions}>

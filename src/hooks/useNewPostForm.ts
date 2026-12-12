@@ -1,9 +1,11 @@
 'use client'
 
+import { showInfoToast } from '@/lib/toast'
 import { textError } from '@/lib/form-validation'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useSubmissionOwner } from '@/hooks/useSubmissionOwner'
 import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
 
 export interface DupInfo {
@@ -34,10 +36,12 @@ interface NewPostFormOptions {
  */
 export function useNewPostForm(options: NewPostFormOptions) {
     const router = useRouter()
+    const captureOwner=useSubmissionOwner()
     const [title, setTitle] = useState('')
     const [content, setContent] = useState('')
     const [submitting, setSubmitting] = useState(false)
     const pending = useRef(false)
+    const [initialExtra] = useState(() => JSON.stringify(options.extraDraft ?? {}))
     const [error, setError] = useState<string | null>(null)
     const [dupWarning, setDupWarning] = useState<DupInfo | null>(null)
 
@@ -57,23 +61,25 @@ export function useNewPostForm(options: NewPostFormOptions) {
     }, [])
 
     // 自动保存草稿
-    const hasContent = title.trim() !== '' || content.trim() !== ''
+    const hasContent = title !== '' || content !== '' || JSON.stringify(options.extraDraft ?? {}) !== initialExtra
     const { clearDraft } = useAutoSave({
         key: options.draftKey,
         data: { title, content, ...options.extraDraft },
         enabled: hasContent,
     })
 
-    const doPublish = useCallback(async () => {
-        if (textError(title,100,'标题') || !content.trim()) return
+    const doPublish = useCallback(async (ownsView:()=>boolean) => {
+        if (!ownsView() || textError(title,100,'标题') || !content.trim()) return
         const url = await options.publish(title.trim(), content.trim())
-        clearDraft()
-        router.push(url)
+        if (!clearDraft()) showInfoToast('已发布，后续修改已保留为草稿')
+        if(ownsView())router.push(url)
+        else showInfoToast('发布成功')
     }, [title, content, options, clearDraft, router])
 
     /** 常规提交：先校验、再查重，命中重复则挂起等待用户决断 */
     const runSubmit = useCallback(async (force: boolean) => {
         if (pending.current || textError(title,100,'标题') || !content.trim()) return
+        const ownsView=captureOwner()
         pending.current = true
         setSubmitting(true)
         setError(null)
@@ -85,20 +91,21 @@ export function useNewPostForm(options: NewPostFormOptions) {
             }
             if (!force && options.checkDuplicate) {
                 const dup = await options.checkDuplicate(title.trim(), content.trim())
+                if(!ownsView())return
                 if (dup) {
                     setDupWarning(dup)
                     return
                 }
             }
             setDupWarning(null)
-            await doPublish()
+            await doPublish(ownsView)
         } catch (e: unknown) {
             setError(e instanceof Error && e.message ? e.message : (options.errorFallback ?? '发布失败'))
         } finally {
             pending.current = false
             setSubmitting(false)
         }
-    }, [options, title, content, doPublish])
+    }, [options, title, content, doPublish, captureOwner])
     const submit = useCallback(() => runSubmit(false), [runSubmit])
     /** 用户确认重复后的强制发布 */
     const forceSubmit = useCallback(() => runSubmit(true), [runSubmit])

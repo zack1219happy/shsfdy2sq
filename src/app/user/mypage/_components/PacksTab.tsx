@@ -8,9 +8,10 @@
    右键表情的逻辑与站内其它地方完全一致。
    ============================================ */
 
+import { formatCalendarDate } from '@/lib/datetime'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import FaIcon from '@/components/FaIcon'
-import { showWarningToast } from '@/lib/toast'
+import { showErrorToast, showSuccessToast } from '@/lib/toast'
 import { fetchUserPacks, getLibrarySync, subscribePack, currentUserId } from '@/lib/emoji/store'
 import { useEmojiContextMenu } from '@/lib/emoji/use-emoji-context-menu'
 import { presentPackName } from '@/components/EmojiDialogHost'
@@ -18,13 +19,8 @@ import type { EmojiPack } from '@/lib/emoji/types'
 import styles from '@/styles/emoji.module.css'
 import pageStyles from '@/styles/mypage.module.css'
 
-const DATE_FMT: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' }
 
-function formatDate(value: string): string {
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('zh-CN', DATE_FMT)
-}
+
 
 function myTakenNames(): string[] {
   const lib = getLibrarySync(currentUserId())
@@ -37,7 +33,7 @@ export function PacksTab({ username, isSelf }: { username: string; isSelf: boole
   const [packs, setPacks] = useState<EmojiPack[] | null>(null)
   const [error, setError] = useState('')
   const cardRef = useRef<HTMLDivElement | null>(null)
-  const menu = useEmojiContextMenu(cardRef)
+  useEmojiContextMenu(cardRef)
 
   useEffect(() => {
     let alive = true
@@ -52,9 +48,9 @@ export function PacksTab({ username, isSelf }: { username: string; isSelf: boole
     if (!name) return
     try {
       await subscribePack(pack.id, name)
-      showWarningToast('已添加整个表情包')
+      showSuccessToast('已添加整个表情包')
     } catch (e) {
-      showWarningToast((e as Error).message || '添加失败')
+      showErrorToast((e as Error).message || '添加失败')
     }
   }, [])
 
@@ -99,7 +95,7 @@ export function PacksTab({ username, isSelf }: { username: string; isSelf: boole
             <div className={styles.packHead}>
               <span className={styles.packName}>{pack.name}</span>
               <span className={styles.packMeta}>
-                {formatDate(pack.created_at)} · 添加 {pack.subscribers}
+                {formatCalendarDate(pack.created_at)} · 添加 {pack.subscribers}
                 {!isSelf && (
                   <button
                     type="button"
@@ -141,7 +137,7 @@ export function PacksTab({ username, isSelf }: { username: string; isSelf: boole
           </div>
         ))}
       </div>
-      {menu}
+
     </div>
   )
 }

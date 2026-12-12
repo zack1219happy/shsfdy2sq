@@ -1,5 +1,6 @@
 'use client'
 
+import CommunityTime from '@/components/CommunityTime'
 import { isAdminRole } from '@/lib/permissions'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
@@ -14,8 +15,7 @@ import CommentSection from '@/components/CommentSection'
 import WikiContent from '@/components/WikiContent'
 import { useReturnToPrevious } from '@/components/NavigationHistory'
 import { UserName } from '@/components/UserName'
-import { showWarningToast } from '@/lib/toast'
-import { formatDate } from '@/lib/forum'
+import { showErrorToast } from '@/lib/toast'
 import { MODEL_OPTIONS } from '../new/_parts/constants'
 import styles from '@/styles/forum.module.css'
 import pd from '@/styles/post-detail.module.css'
@@ -117,7 +117,7 @@ export default function WishPostPage() {
       } : null)
       setEditingStatus(false)
     } catch (e: unknown) {
-      showWarningToast((e as { message?: string } | null)?.message || '更新失败')
+      showErrorToast((e as { message?: string } | null)?.message || '更新失败')
     } finally {
       setSubmittingStatus(false)
     }
@@ -164,7 +164,7 @@ export default function WishPostPage() {
             ) : (
               <span className={pd.detailAuthor} style={{ color: 'var(--color-text-light)' }}>匿名</span>
             )}
-            <span>提交于 {formatDate(wish.created_at)}</span>
+            <span>提交于 <CommunityTime value={wish.created_at}/></span>
           </div>
         </div>
       </div>

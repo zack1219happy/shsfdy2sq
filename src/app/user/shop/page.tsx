@@ -1,14 +1,15 @@
 'use client'
 
+import { errorMessage, showErrorToast, showSuccessToast, showWarningToast } from '@/lib/toast'
 import { isAdminRole } from '@/lib/permissions'
 import { tagStyle } from '@/lib/tag-style'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import { getSession } from '@/lib/auth'
 import { fetchMyPoints } from '@/lib/api/points'
-import { approveTagSubmission, fetchShopItems, fetchTagSubmissions, fetchUserPurchases, purchaseItem, rejectTagSubmission } from '@/lib/api/shop'
+import { approveTagSubmission, fetchShopItems, fetchTagSubmissions, fetchMyTagSubmissions, fetchUserPurchases, purchaseItem, rejectTagSubmission } from '@/lib/api/shop'
 import type { ShopItem, TagSubmission } from '@/types/gist'
 import TagSubmissionModal from '@/components/TagSubmissionModal'
 import styles from '@/styles/points.module.css'
@@ -32,6 +33,20 @@ export default function ShopPage() {
 
   // 投稿弹窗
   const [showSubmitModal, setShowSubmitModal] = useState(false)
+  const [initialSubmission, setInitialSubmission] = useState<TagSubmission>()
+  const [mySubs, setMySubs] = useState<TagSubmission[]>([])
+  const [mySubsMore,setMySubsMore] = useState(false)
+  const [mySubsLoading,setMySubsLoading] = useState(false)
+  const [mySubsError,setMySubsError] = useState('')
+  const loadMySubs = useCallback(async (offset = 0) => {
+    setMySubsLoading(true);setMySubsError('')
+    try {
+      const rows = await fetchMyTagSubmissions(offset)
+      setMySubs(previous => offset ? [...previous,...rows.filter(row=>!previous.some(old=>old.id===row.id))] : rows)
+      setMySubsMore(rows.length===50)
+    } catch(e) {setMySubsError(e instanceof Error?e.message:'加载投稿失败')}
+    finally {setMySubsLoading(false)}
+  },[])
 
   const loadShop = useCallback(async () => {
     await Promise.all([
@@ -55,11 +70,13 @@ export default function ShopPage() {
     setPageState('loading')
     setErrorMsg('')
     loadShop()
-  }, [loadShop])
+    void loadMySubs()
+  }, [loadShop, loadMySubs])
 
   useEffect(() => {
     if (!session) { router.push('/'); return }
     loadShop()
+    void Promise.resolve().then(()=>loadMySubs())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -78,19 +95,21 @@ export default function ShopPage() {
     setBuyingId(itemId)
     try {
       const result = await purchaseItem(itemId)
-      if (result.success) {
-        setOwnedIds(prev => new Set(prev).add(itemId))
-        setMyPoints(prev => prev - items.find(i => i.id === itemId)!.price)
-      }
-      // 简单的反馈：刷新购买状态
-      const freshPurchases = await fetchUserPurchases()
-      setOwnedIds(new Set(freshPurchases.map(p => p.item_id)))
-    } catch {
-      // ignore
+      if (!result.success) { showErrorToast(result.message || '购买失败，请重试'); return }
+      setOwnedIds(prev => new Set(prev).add(itemId))
+      showSuccessToast('购买成功')
+      // 写入已成功；刷新失败不能再宣称购买失败。
+      try {
+        const [freshPurchases, points] = await Promise.all([fetchUserPurchases(), fetchMyPoints()])
+        setOwnedIds(new Set(freshPurchases.map(p => p.item_id)))
+        setMyPoints(points)
+      } catch { showWarningToast('购买已完成，商城数据刷新失败，请刷新页面') }
+    } catch (e) {
+      showErrorToast(errorMessage(e, '购买失败，请重试'))
     } finally {
       setBuyingId(null)
     }
-  }, [items])
+  }, [])
 
   // ── 审核：同意（上架）──
   const handleApproveSub = useCallback(async (id: string) => {
@@ -98,16 +117,17 @@ export default function ShopPage() {
     try {
       const res = await approveTagSubmission(id)
       if (!res.success) {
-        window.alert('操作失败: ' + res.message)
+        showErrorToast(res.message || '操作失败，请重试')
       } else {
         await loadShop()
+        void loadMySubs()
       }
     } catch (e) {
-      window.alert('操作失败: ' + ((e as { message?: string })?.message || '未知错误'))
+      showErrorToast(errorMessage(e))
     } finally {
       setHandlingSubId(null)
     }
-  }, [loadShop])
+  }, [loadShop, loadMySubs])
 
   // ── 审核：驳回 ──
   const handleRejectSub = useCallback(async (id: string) => {
@@ -115,16 +135,17 @@ export default function ShopPage() {
     try {
       const res = await rejectTagSubmission(id)
       if (!res.success) {
-        window.alert('操作失败: ' + res.message)
+        showErrorToast(res.message || '操作失败，请重试')
       } else {
         await loadShop()
+        void loadMySubs()
       }
     } catch (e) {
-      window.alert('操作失败: ' + ((e as { message?: string })?.message || '未知错误'))
+      showErrorToast(errorMessage(e))
     } finally {
       setHandlingSubId(null)
     }
-  }, [loadShop])
+  }, [loadShop, loadMySubs])
 
   if (!session) return null
 
@@ -221,18 +242,32 @@ export default function ShopPage() {
         </div>
       )}
 
-      {/* 标签投稿入口 */}
       <section className={styles.shopSection}>
-        <button
-          className={styles.appearanceSubmitTagBtn}
-          onClick={() => setShowSubmitModal(true)}
-        >
-          <FaIcon name="lightbulb" /> 没有想要的标签？投稿一个！
-        </button>
+        <h3 className={styles.shopSectionTitle}><FaIcon name="star" /> 我的标签投稿</h3>
+        <div className={styles.shopSubmissionEntry}>
+          <button
+            className={styles.appearanceSubmitTagBtn}
+            onClick={() => { setInitialSubmission(undefined); setShowSubmitModal(true) }}
+          >
+            <FaIcon name="lightbulb" /> 投稿新标签
+          </button>
+        </div>
+        {mySubsError && <p role="alert">{mySubsError} <button type="button" onClick={()=>void loadMySubs()}>重试</button></p>}
+        {!mySubsLoading && !mySubsError && !mySubs.length && <p className={styles.status}>暂无投稿</p>}
+        <div className={styles.shopGrid}>
+          {mySubs.map(sub => (
+            <MySubmissionCard
+              key={sub.id}
+              sub={sub}
+              onResubmit={() => { setInitialSubmission(sub); setShowSubmitModal(true) }}
+            />
+          ))}
+        </div>
+        {mySubsLoading && <p className={styles.status}>加载中…</p>}
+        {mySubsMore && <button className={styles.pageBtn} disabled={mySubsLoading} onClick={()=>void loadMySubs(mySubs.length)}>加载更多</button>}
       </section>
-
       {showSubmitModal && (
-        <TagSubmissionModal onClose={() => setShowSubmitModal(false)} />
+        <TagSubmissionModal key={initialSubmission?.id ?? 'new'} initial={initialSubmission} onSubmitted={()=>void loadMySubs()} onClose={() => setShowSubmitModal(false)} />
       )}
     </div>
   )
@@ -268,24 +303,14 @@ function ShopCard({
   if (pioneerExpired && !owned) return null // 过期后不显示
 
   return (
-    <div className={`${styles.shopCard} ${owned ? styles.shopCardOwned : ''}`}>
-      {/* 预览区 */}
-      <div className={styles.shopPreview}>
-        {item.item_type === 'color' ? (
-          <ColorPreview value={item.value} name={item.name} username={username} />
-        ) : (
-          <TagPreview value={item.value} color={item.tag_color} custom={isCustom} />
-        )}
-      </div>
-
-      {/* 商品名称 */}
-      <div className={styles.shopCardName}>
-        {isCustom ? '自定义灰色' : item.name}
-      </div>
-
-      {/* 价格 & 按钮 */}
-      <div className={styles.shopCardFooter}>
-        {owned ? (
+    <ShopCardFrame
+      owned={owned}
+      preview={item.item_type === 'color'
+        ? <ColorPreview value={item.value} name={item.name} username={username} />
+        : <TagPreview value={item.value} color={item.tag_color} custom={isCustom} />}
+      name={isCustom ? '自定义灰色' : item.name}
+      footer={
+        owned ? (
           <span className={styles.shopOwnedBadge}>已拥有</span>
         ) : pioneerActive ? (
           <>
@@ -302,9 +327,7 @@ function ShopCard({
           </>
         ) : (
           <>
-            <span className={styles.shopPrice}>
-              <FaIcon name="coins" /> {item.price}
-            </span>
+            <ShopPrice price={item.price} />
             <button
               className={styles.shopBuyBtn}
               disabled={!canAfford || buying}
@@ -313,9 +336,9 @@ function ShopCard({
               {buying ? '…' : !canAfford ? '积分不足' : '购买'}
             </button>
           </>
-        )}
-      </div>
-    </div>
+        )
+      }
+    />
   )
 }
 
@@ -336,20 +359,13 @@ function PendingSubCard({
   onReject: () => void
 }) {
   return (
-    <div id={`tag-submission-${sub.id}`} className={styles.shopCard} data-pending-sub>
-      {/* 预览区 */}
-      <div className={styles.shopPreview}>
-        <TagPreview value={sub.value} color={sub.tag_color} custom={false} />
-      </div>
-
-      {/* 商品名称 */}
-      <div className={styles.shopCardName}>{sub.value}</div>
-
-      {/* 价格 & 按钮 */}
-      <div className={styles.shopCardFooter}>
-        <span className={styles.shopPrice}>
-          <FaIcon name="coins" /> {sub.price}
-        </span>
+    <ShopCardFrame
+      id={`tag-submission-${sub.id}`}
+      pending
+      preview={<TagPreview value={sub.value} color={sub.tag_color} custom={false} />}
+      name={sub.value}
+      footer={<>
+        <ShopPrice price={sub.price} />
         <span style={{ display: 'flex', gap: 6 }}>
           <button
             className={`${styles.subIconBtn} ${styles.subRejectBtn}`}
@@ -370,8 +386,51 @@ function PendingSubCard({
             {handling ? <FaIcon name="spinner" spin /> : <FaIcon name="check" />}
           </button>
         </span>
-      </div>
+      </>}
+    />
+  )
+}
+
+/** 所有商品和投稿共用预览、名称及底部操作区。 */
+function ShopCardFrame({ preview, name, footer, owned = false, id, pending }: {
+  preview: ReactNode
+  name: ReactNode
+  footer: ReactNode
+  owned?: boolean
+  id?: string
+  pending?: boolean
+}) {
+  return (
+    <div id={id} className={`${styles.shopCard} ${owned ? styles.shopCardOwned : ''}`} data-pending-sub={pending || undefined}>
+      <div className={styles.shopPreview}>{preview}</div>
+      <div className={styles.shopCardName}>{name}</div>
+      <div className={styles.shopCardFooter}>{footer}</div>
     </div>
+  )
+}
+
+function ShopPrice({ price }: { price: number }) {
+  return <span className={styles.shopPrice}><FaIcon name="coins" /> {price}</span>
+}
+
+/** 作者查看自己的历史投稿，沿用商品卡片，仅底部操作不同。 */
+function MySubmissionCard({ sub, onResubmit }: { sub: TagSubmission; onResubmit: () => void }) {
+  const rejected = sub.status === 'rejected'
+  return (
+    <ShopCardFrame
+      preview={<TagPreview value={sub.value} color={sub.tag_color} custom={false} />}
+      name={rejected ? <>{sub.value} <span className={styles.subStatus}>· 已驳回</span></> : sub.value}
+      footer={<>
+        <ShopPrice price={sub.price} />
+        {rejected ? (
+          <button type="button" className={styles.shopBuyBtn} onClick={onResubmit} title="修改投稿" aria-label="修改投稿">
+            修改
+          </button>
+        ) : (
+          <span className={styles.subStatus}>{sub.status === 'pending' ? '待审核' : '已通过'}</span>
+        )}
+      </>}
+    />
   )
 }
 

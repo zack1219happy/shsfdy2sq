@@ -255,3 +255,5 @@
   color: #9ca3af;
   font-weight: 400;
 }
+
+.item, .userItem { text-decoration: none; }

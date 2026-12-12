@@ -1,15 +1,16 @@
 'use client'
 
+import CommunityTime from '@/components/CommunityTime'
+import { useTextDraft } from '@/hooks/useAutoSave'
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { getSession, canDeleteComment } from '@/lib/auth'
 import type { CommentSource, UnifiedComment } from '@/lib/api/comments'
 import { addComment, deleteComment, fetchComments } from '@/lib/api/comments'
-import { formatDate } from '@/lib/forum'
 import { useCommentAnchor } from '@/hooks/useCommentAnchor'
 import { UserName } from '@/components/UserName'
 import { useUserById } from '@/lib/user-colors'
-import { showWarningToast } from '@/lib/toast'
+import { confirmAction, errorMessage, showErrorToast, showWarningToast } from '@/lib/toast'
 import WikiContent from '@/components/WikiContent'
 import FaIcon from '@/components/FaIcon'
 import commentStyles from '@/styles/comment.module.css'
@@ -112,8 +113,11 @@ export default function CommentSection({
   }, [source, targetId, load])
 
   const handleDelete = useCallback(async (commentId: string) => {
-    await deleteComment(commentId)
-    await load()
+    if (!await confirmAction({ title: '删除评论？', confirmLabel: '删除', destructive: true })) return
+    try {
+      await deleteComment(commentId)
+      await load()
+    } catch (e) { showErrorToast(errorMessage(e, '删除评论失败')) }
   }, [load])
 
   const handleRefresh = useCallback(async () => {
@@ -169,6 +173,8 @@ export default function CommentSection({
       </div>
 
       {!readOnly && <CommentForm
+        key={JSON.stringify([source,targetId,replyTarget?.id ?? null])}
+        draftKey={JSON.stringify(['comment',source,targetId,replyTarget?.id ?? null])}
         onSubmit={handleSubmit}
         replyTarget={replyTarget}
         onClearReply={() => setReplyTarget(null)}
@@ -314,10 +320,12 @@ const MarkdownEditor = dynamic(
 /* ---------- CommentForm ---------- */
 
 function CommentForm({
+  draftKey,
   onSubmit,
   replyTarget,
   onClearReply,
 }: {
+  draftKey: string
   onSubmit: (content: string, parentId?: string) => Promise<void>
   replyTarget: { id: string; author: string; authorId?: string } | null
   onClearReply: () => void
@@ -328,20 +336,20 @@ function CommentForm({
     const frame = requestAnimationFrame(() => formRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' }))
     return () => cancelAnimationFrame(frame)
   }, [replyTarget])
-  const [content, setContent] = useState('')
-  const [editorOpen,setEditorOpen] = useState(false)
+  const { text: content, setText: setContent, clearDraft } = useTextDraft(draftKey)
+  const [editorOpen,setEditorOpen] = useState(!!content)
   if (replyTarget && !editorOpen) setEditorOpen(true)
   const [submitting, setSubmitting] = useState(false)
   const replyName = useUserById(replyTarget?.authorId)?.username ?? replyTarget?.author
 
   const handleSubmit = async () => {
-    if (!content.trim()) return
+    if (submitting || !content.trim()) return
     setSubmitting(true)
     try {
       await onSubmit(content.trim(), replyTarget?.id)
-      setContent('')
+      if (clearDraft()) setContent(previous => previous === content ? '' : previous)
     } catch (e: unknown) {
-      alert((e as { message?: string } | null)?.message || '提交失败，请稍后重试')
+      showErrorToast(errorMessage(e, '提交失败，请稍后重试'))
     } finally {
       setSubmitting(false)
     }
@@ -392,7 +400,7 @@ const CommentCard = forwardRef<HTMLDivElement, {
         <div className={commentStyles.commentMeta}>
           <UserName username={comment.author} userId={comment.authorId} className={commentStyles.commentAuthor} />
           <span className={commentStyles.deletedLabel}>该评论已被删除</span>
-          <span className={commentStyles.commentDate}>{formatDate(comment.createdAt)}</span>
+          <span className={commentStyles.commentDate}><CommunityTime value={comment.createdAt}/></span>
         </div>
       </div>
     )
@@ -417,7 +425,7 @@ const CommentCard = forwardRef<HTMLDivElement, {
             </svg>
           </button>
         )}
-        <span className={commentStyles.commentDate}>{formatDate(comment.createdAt)}</span>
+        <span className={commentStyles.commentDate}><CommunityTime value={comment.createdAt}/></span>
       </div>
       <div className={commentStyles.commentBody}>
         <WikiContent content={comment.content} contextUserId={comment.authorId ?? null} />
@@ -444,7 +452,7 @@ const UnifiedReply = forwardRef<HTMLDivElement, {
           <span className={commentStyles.replyVerb}> 回复 </span>
           {parentAuthor ? <UserName username={parentAuthor} userId={parentAuthorId} className={commentStyles.replyTarget} /> : <span className={commentStyles.replyTarget}>未知</span>}
           <span className={commentStyles.deletedLabel}>该评论已被删除</span>
-          <span className={commentStyles.replyDate}>{formatDate(comment.createdAt)}</span>
+          <span className={commentStyles.replyDate}><CommunityTime value={comment.createdAt}/></span>
         </div>
       </div>
     )
@@ -471,7 +479,7 @@ const UnifiedReply = forwardRef<HTMLDivElement, {
             </svg>
           </button>
         )}
-        <span className={commentStyles.replyDate}>{formatDate(comment.createdAt)}</span>
+        <span className={commentStyles.replyDate}><CommunityTime value={comment.createdAt}/></span>
       </div>
       <div className={commentStyles.replyContent}>
         <WikiContent content={comment.content} contextUserId={comment.authorId ?? null} />

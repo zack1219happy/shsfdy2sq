@@ -2,8 +2,8 @@
 
 import type React from 'react'
 import { useSyncExternalStore } from 'react'
-import { useRouter } from 'next/navigation'
-import { useUserById, useUserDecoration, useDecorationsLoaded, type UserDecoration } from '@/lib/user-colors'
+import Link from 'next/link'
+import { useUserById, useUserDecoration, useUserIdByName, useDecorationsLoaded, type UserDecoration } from '@/lib/user-colors'
 import { tagStyle as getCustomTagStyle } from '@/lib/tag-style'
 
 interface Props {
@@ -24,11 +24,9 @@ interface Props {
  * 有 userId 时优先按 userId 定位（历史内容快照的旧用户名也能对上当前用户）；
  * 否则回退到按当前用户名解析。解析不到（匿名、未收录用户）时渲染纯文本不报错。
  *
- * 渲染为 `<span>` + onClick 而非 `<a>`/`<Link>`，避免被嵌套在已有
- * `<a>` 中时产生 Hydration 错误。用 stopPropagation 防止触发外层链接。
+ * 使用真正的链接；外层已有链接的场景传 link={false}。
  */
 export function UserName({ username, userId, className, hideTags, link = true }: Props) {
-  const router = useRouter()
   const showTags = !hideTags
   // 装饰数据是否已预拉取完成（用于「加载中」占位）
   const loaded = useDecorationsLoaded()
@@ -36,7 +34,8 @@ export function UserName({ username, userId, className, hideTags, link = true }:
   // 两个 hook 都必须无条件调用；有 userId 时按 ID 解析，否则回退到当前用户名解析
   const byIdDeco = useUserById(userId)
   const byNameDeco = useUserDecoration(username)
-  const decoration = byIdDeco ?? byNameDeco
+  const resolvedId=useUserIdByName(username)
+  const decoration = userId ? byIdDeco : byNameDeco
   const color = decoration?.color ?? null
   // 显示的文本：优先用当前用户名（改名后自动跟随），解析不到时用传入的 username
   const displayName = decoration?.username ?? username
@@ -65,40 +64,12 @@ export function UserName({ username, userId, className, hideTags, link = true }:
     nameEl
   )
 
-  if (!link) {
-    return <span className={['userName', className].filter(Boolean).join(' ')}>{content}</span>
-  }
+  const id=userId ?? resolvedId
+  const classNames=['userName',className].filter(Boolean).join(' ')
+  if (!link || !id) return <span className={classNames}>{content}</span>
+  return <Link href={`/user/mypage?user=${encodeURIComponent(id)}`} prefetch={false} className={classNames}
+    style={{textDecoration:'none',color:'inherit'}}>{content}</Link>
 
-  // router.push 自动处理 basePath，不要加 BASE_PATH 前缀
-  const path = `/user/mypage?user=${encodeURIComponent(userId ?? username)}`
-
-  const handleClick = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    router.push(path)
-    window.dispatchEvent(new CustomEvent('mypage-route-change'))
-  }
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault()
-      e.stopPropagation()
-      router.push(path)
-      window.dispatchEvent(new CustomEvent('mypage-route-change'))
-    }
-  }
-
-  return (
-    <span
-      className={['userName', className].filter(Boolean).join(' ')}
-      onClick={handleClick}
-      onKeyDown={handleKeyDown}
-      role="link"
-      tabIndex={0}
-      style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}
-    >
-      {content}
-    </span>
-  )
 }
 
 /** 渲染带颜色的用户名文本 */

@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmAction } from '@/lib/toast'
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -21,7 +22,7 @@ export default function UserSettingsPage() {
   const [loggingOutAll, setLoggingOutAll] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const logoutEverywhere = async () => {
-    if (loggingOutAll || !window.confirm('确定从所有设备退出登录？其他设备将在联网并活跃后 5 分钟内退出，需要重新登录。已同步的公开离线资料仍可查看。')) return
+    if (loggingOutAll || !await confirmAction({ title: '从所有设备退出登录？', message: '其他设备将在联网并活跃后 5 分钟内退出，需要重新登录。已同步的公开离线资料仍可查看。', confirmLabel: '退出所有设备', destructive: true })) return
     setLoggingOutAll(true); setLogoutError('')
     try { await logoutAllDevices(); router.push('/') }
     catch (e) { setLogoutError(e instanceof Error ? e.message : '全设备退出失败，请重试') }

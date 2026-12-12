@@ -58,7 +58,7 @@ async function withBrowser(run){
  case 'get_wiki_versions':case 'get_wiki_version':case 'get_wiki_recent_changes':data=[version];break
  case 'get_wiki_subscriptions':data=[{page_id:id(30),slug:'home',title:long,mode:'all'}];break
  case 'get_conversations':data=[{conversation_id:conv,other_user_id:other,other_username:long,other_name:long,last_message:long,last_message_at:common.created_at,unread_count:2}];break
- case 'get_messages_page':data=[{id:id(44),sender_id:other,sender_username:long,content:body,created_at:common.created_at,recalled_at:null,is_mine:false}];break
+ case 'get_messages_page_v2':data=[{id:id(44),sender_id:other,sender_username:long,content:body,created_at:common.created_at,recalled_at:null,is_mine:false}];break
  case 'get_notifications_page':data=[{id:id(50),from_user_id:uid,from_username:common.author_username,page:'forum/'+id(80),excerpt:long,target_title:long,read:false,created_at:common.created_at,comment_id:id(51),type:'forum_reply'}];break
  case 'get_plaza_collection':data=feed.filter(x=>x.result_type==='article').map(x=>({...x,collection_key:'test',collection_title:long,article_count:3}));break
  case 'get_home_overview':data={forum:[post],plaza:feed,following:[],announcement:''};break
@@ -67,7 +67,7 @@ async function withBrowser(run){
  case 'get_plaza_feed_options':data=feed;break
  case 'get_plaza_article':data=[{...(feed.find(x=>x.slug===r.request().postDataJSON().p_slug)||feed[0]),content: '## 宽度测试\n\n普通文字和图片。\n\n'+ 'https://example.test/'+ 'x'.repeat(150),has_js:false}];break
  case 'get_plaza_categories':data=[{id:id(8),name:'创作展示',parent_id:null,display_order:0}];break
- case 'get_messages_page':data=messages.slice().reverse();break
+ case 'get_messages_page_v2':data=messages.slice().reverse();break
  case 'get_unread_dm_count':data=4;break
  case 'get_unread_notification_count':data=0;break
  case 'get_person_registry':data={version:1,students:[],teachers:[],oldToNewSlug:{}};break

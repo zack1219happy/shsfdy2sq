@@ -1,6 +1,8 @@
 'use client'
 import type { FormatResult, FormatRule } from '@/lib/wiki-formatter'
 import styles from '@/styles/markdown-editor.module.css'
+import { ModalActions } from '@/components/Modal'
+import modalStyles from '@/styles/modal.module.css'
 
 const labels:Record<FormatRule,string> = {
   person:'人物引用',separator:'分割线',blank:'空行',math:'公式定界符',spacing:'中英文、数字与公式空格',paragraph:'段落换行',
@@ -17,9 +19,9 @@ export default function FormatterPreview({original,result,onApply,onCancel}:{
       <label>原文<textarea readOnly value={original} aria-label="格式化前原文" /></label>
       <label>格式化后<textarea readOnly value={result.text} aria-label="格式化后正文" /></label>
     </div>}
-    <div className={styles.formatActions}>
-      <button type="button" className={styles.dialogBtn+' '+styles.dialogBtnCancel} onClick={onCancel}>取消</button>
-      {changed&&<button type="button" className={styles.dialogBtn+' '+styles.dialogBtnConfirm} onClick={onApply}>应用格式化</button>}
-    </div>
+    <ModalActions>
+      <button type="button" className={modalStyles.dialogBtn+' '+modalStyles.dialogBtnCancel} onClick={onCancel}>取消</button>
+      {changed&&<button type="button" className={modalStyles.dialogBtn+' '+modalStyles.dialogBtnConfirm} onClick={onApply}>应用格式化</button>}
+    </ModalActions>
   </div>
 }

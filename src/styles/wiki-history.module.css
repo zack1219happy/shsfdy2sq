@@ -32,7 +32,7 @@
 .reason { margin-top:8px; }
 .document,.comparison { margin-top:16px; border-top:1px solid var(--color-border); padding-top:16px; min-width:0; overflow-wrap:anywhere; }
 .document :global(.wiki-body) { min-width:0; max-width:100%; }
-.document :global(.katex-display),.document :global(pre),.document :global(table) { max-width:100%; overflow:auto; }
+.document :global(pre),.document :global(table) { max-width:100%; overflow:auto; }
 .compareHeading { display:flex; align-items:center; gap:10px; justify-content:space-between; flex-wrap:wrap; }
 .compareHeading h3 { font-size:1rem; }
 .comparison details { margin:10px 0; font-size:.82rem; }

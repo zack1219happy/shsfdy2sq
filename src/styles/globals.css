@@ -476,7 +476,22 @@ h1, h2, h3, h4, h5 {
 .page-content > article { min-width: 0; }
 .page-content > article > div:first-child { flex-wrap: wrap; }
 .content-area { min-width: 0; max-width: 100%; }
-.wiki-body pre, .wiki-body .katex-display { max-width: 100%; overflow-x: auto; }
+.wiki-body pre { max-width: 100%; overflow-x: auto; }
+
+/* Display math grows vertically; only oversized equations scroll horizontally.
+   Padding accommodates glyphs, accents and radicals outside the TeX line box. */
+.wiki-body .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: .35em;
+  margin-block: .65em;
+}
+.wiki-body .katex-display > .katex {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+}
 
 /* TOC 可见时，补偿右 padding，让内容居中在 sidebar 和 TOC 之间 */
 html[data-toc-visible="true"] .page-content {
@@ -518,7 +533,6 @@ html[data-toc-visible="true"] .page-content {
   }
   .content-area > article, .content-area > main, .content-area > [class*="page"] { min-width: 0; max-width: 100%; }
   .wiki-body img, .wiki-body video, .wiki-body iframe { max-width: 100%; }
-  .wiki-body .katex-display { overflow-y: hidden; }
 
   /* Wiki 内容表格横向滚动 */
   .wiki-body table {
@@ -653,3 +667,14 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 .userName-content { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .userName-content > *, .userName-tags { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .userName-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+
+/* Native modal stack locks background scrolling until the last dialog closes. */
+html:has(dialog[data-community-modal][open]) { overflow: hidden; scrollbar-gutter: stable; }
+
+/* Real card links, with independent author links and action buttons. */
+[data-link-card] { position: relative; isolation: isolate; }
+[data-link-card] [data-card-link] { color: inherit; text-decoration: none; }
+[data-link-card] [data-card-link]::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+[data-link-card] [data-card-link]:focus-visible::after { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+[data-link-card] a:not([data-card-link]), [data-link-card] button, [data-link-card] input { position: relative; z-index: 2; }
+[data-link-card] [data-card-link] > span { position: relative; z-index: 2; }

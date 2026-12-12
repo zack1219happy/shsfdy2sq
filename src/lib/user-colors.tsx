@@ -106,6 +106,11 @@ export function useUserDecoration(username: string): UserDecoration | null {
   return index.byId.get(id) ?? null
 }
 
+export function useUserIdByName(username: string): string | null {
+  const {index}=useContext(UserDecorationContext)
+  return index.byUsername.get(username)??null
+}
+
 /**
  * 装饰数据是否已加载完成（false = 还在预拉取中，此时解析不到不代表用户不存在）。
  */

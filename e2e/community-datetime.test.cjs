@@ -1,0 +1,21 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),Module=require('node:module'),ts=require('typescript'),path=require('node:path')
+const file=path.resolve(__dirname,'../src/lib/datetime.ts')
+const m=new Module(file,module);m.filename=file;m.paths=Module._nodeModulePaths(path.dirname(file))
+const requireOriginal=m.require.bind(m)
+m.require=id=>id==='./constants'?{SHANGHAI_TIME_ZONE:'Asia/Shanghai'}:requireOriginal(id)
+m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,file)
+const d=m.exports
+test('全站时间统一北京时间，跨日跨年、相对时间与无效时间',()=>{
+ const t='2025-12-31T16:05:00Z'
+ assert.equal(d.formatDateTime(t),'2026-01-01 00:05')
+ assert.equal(d.formatDateShort(t),'01-01')
+ assert.equal(d.formatClock(t),'00:05')
+ assert.equal(d.formatMessageTime(t,Date.parse('2025-12-31T17:00:00Z')),'00:05')
+ assert.equal(d.formatMessageTime('2025-12-31T15:59:00Z',Date.parse(t)),'2025-12-31 23:59')
+ assert.equal(d.formatDate(t,Date.parse(t)+120000),'2 分钟前')
+ assert.equal(d.formatDate(t,Date.parse(t)-120000),'2026-01-01 00:05')
+ assert.equal(d.formatDate('invalid'),'')
+ assert.equal(d.formatCalendarDate(null),'')
+})

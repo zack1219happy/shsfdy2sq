@@ -3,67 +3,10 @@
    圆角一律使用 CSS 变量
    ============================================ */
 
-/* ---------- 右键菜单 ---------- */
-
-.ctxMenu {
-  position: fixed;
-  z-index: 1200;
-  min-width: 148px;
-  padding: 4px;
-  background: var(--color-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--border-radius);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-}
-
-.ctxItem {
-  display: block;
-  width: 100%;
-  padding: 7px 10px;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  color: var(--color-text);
-  background: none;
-  border: 0;
-  border-radius: var(--border-radius);
-  cursor: pointer;
-}
-
-.ctxItem:hover {
-  background: var(--color-hover-bg);
-}
-
 /* ---------- 弹窗（命名 / 上传） ---------- */
-
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.32);
-}
-
-.dialog {
-  width: 100%;
-  max-width: 380px;
-  padding: 18px;
-  background: var(--color-bg);
-  border-radius: var(--border-radius-lg);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
-}
 
 .dialogWide {
   max-width: 460px;
-}
-
-.dialogTitle {
-  margin-bottom: 4px;
-  font-size: 15px;
-  font-weight: 600;
 }
 
 .dialogHint {

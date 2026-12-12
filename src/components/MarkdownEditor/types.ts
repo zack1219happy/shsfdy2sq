@@ -12,7 +12,7 @@ export type BtnActionType = 'insert' | 'legacy' | 'request' | 'function'
 
 export interface ToolbarBtn {
   name: string
-  icon?: IconDefinition
+  icon?: IconDefinition | ((state: ToggleState) => IconDefinition)
   /** 可以是静态字符串，也可以是运行时从 state 解析的函数 */
   title?: string | ((state: ToggleState) => string)
   /** 按钮上显示的文字（仅当 icon 不可用时） */
@@ -90,6 +90,7 @@ export interface DialogTab {
 export interface DialogRequest {
   type: DialogType
   title: string
+  size?: 'wide'
   fields?: DialogField[]
   tabs?: DialogTab[]
   /** 用户填写完成后调用，返回要插入的 markdown 字符串 */
@@ -125,7 +126,9 @@ export interface EditorProps {
   /** 文件名→图片 URL 映射（如 wiki _assets/ 的 base64），传入后预览面板渲染 DB 图片 */
   assetsMap?: Record<string, string>
   /** 按 Ctrl+Enter 时触发（用于私信等场景的快捷发送） */
-  onSubmit?: () => void
+  onSubmit?: (text: string) => boolean | void | Promise<void>
+  /** Optional shared submit entry point, e.g. for a button outside the editor. */
+  submitRef?: React.Ref<{ submit: () => void }>
   /** 预览时允许隔离沙箱运行（用于已启用 JS 的文章） */
   noSanitizePreview?: boolean
   /**

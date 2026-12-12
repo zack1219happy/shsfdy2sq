@@ -1,18 +1,22 @@
 'use client'
 
+import { copyText } from '@/lib/clipboard'
+import { errorMessage, showErrorToast, showSuccessToast } from '@/lib/toast'
+import { getSessionIdentity } from '@/lib/auth'
+import { useMenuSource } from '@/components/ContextMenu'
+import { useTextDraft } from '@/hooks/useAutoSave'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { UserName } from '@/components/UserName'
-import { DmMessage, getConversations, getMessages, markConversationRead, recallMessage, sendMessage } from '@/lib/api/dm'
-import { getSession } from '@/lib/auth'
+import { type DmMessage, getConversations, getMessages, markConversationRead, recallMessage } from '@/lib/api/dm'
 import { useCodeCopy } from '@/lib/useCodeCopy'
 import MessageBubble from './MessageBubble'
 import { useEmojiContextMenu } from '@/lib/emoji/use-emoji-context-menu'
 import DmComposer from './DmComposer'
+import { dmReadRevision, getDmPeer, ingestDmMessages, ingestDmRecall, rememberDmPeer, useDmOutbox } from './useDmOutbox'
 import { useDmChannel } from './useDmChannel'
 import styles from '@/styles/dm.module.css'
 
 const RECALL_WINDOW_MS = 2 * 60 * 1000
-const RECALLED_TEXT = '【消息已撤回】'
 const PAGE_SIZE = 50
 
 /** 现有对话视图（?conv=xxx）：加载 + 实时 + 心跳 + 乐观发送 + 撤回 */
@@ -23,31 +27,26 @@ export default function DmChatView({
     conversationId: string
     currentUserId: string
 }) {
-    const [messages, setMessages] = useState<DmMessage[]>([])
+    const [sessionIdentity]=useState(getSessionIdentity)
     const [loading, setLoading] = useState(true)
     const [hasMore, setHasMore] = useState(false)
     const [loadingMore, setLoadingMore] = useState(false)
     const [loadError, setLoadError] = useState<string | null>(null)
     const restoreScroll = useRef<{ height: number; top: number } | null>(null)
     const conversationVersion = useRef(0)
-    const [input, setInput] = useState('')
-    const [otherUser, setOtherUser] = useState<{ id: string; username: string; name: string } | null>(null)
-    const otherUserNameRef = useRef('')
-    const [contextMenu, setContextMenu] = useState<{
-        x: number
-        y: number
-        messageId: string
-        canRecall: boolean
-        isMine: boolean
-        recalled: boolean
-        content: string
-    } | null>(null)
-    const [failedIds, setFailedIds] = useState<string[]>([])
-    const [sendError, setSendError] = useState<string | null>(null)
+    // Pagination follows server pages, never optimistic/late-arriving messages.
+    const historyCursor = useRef<{created_at:string;id:string}|null>(null)
+    const { text: input, setText: setInput, clearDraft } = useTextDraft(`dm:${conversationId}`, true)
+    const [otherUser, setOtherUser] = useState(() => getDmPeer(currentUserId,conversationId))
+    const otherUserNameRef = useRef(otherUser?.username??'')
+    const recipientRef = useRef<string|null>(otherUser?.id??null)
+    const bufferedMessages = useRef<DmMessage[]>([])
+    const bufferedRecalls = useRef<{id:string;at:string}[]>([])
+    const outbox = useDmOutbox(currentUserId, otherUser?.id)
+    const { messages, displayed, ingest, recall } = outbox
     const listRef = useRef<HTMLDivElement | null>(null)
     // 右键表情：加入我的表情 / 添加整包 / 管理员解禁
-    const emojiMenu = useEmojiContextMenu(listRef)
-    const sendingRef = useRef(false)
+    useEmojiContextMenu(listRef)
 
     // 加载消息与会话信息
     useEffect(() => {
@@ -56,28 +55,36 @@ export default function DmChatView({
         let active = true
         const versionRef = conversationVersion
         versionRef.current++
-        otherUserNameRef.current = ''
+        const peer=getDmPeer(currentUserId,conversationId)
+        otherUserNameRef.current=peer?.username??''
+        recipientRef.current=peer?.id??null
 
         const loadConversation = async () => {
             setLoading(true)
             setLoadingMore(false)
             setHasMore(false)
+            historyCursor.current=null
             setLoadError(null)
             try {
+                const readStartedAt = dmReadRevision()
                 const [data, convs] = await Promise.all([getMessages(conversationId), getConversations()])
-                if (!active) return
+                if (!active || getSessionIdentity()!==sessionIdentity) return
 
-                setMessages(data.reverse())
+                historyCursor.current=data.at(-1)??null
                 setHasMore(data.length === PAGE_SIZE)
                 setLoadError(null)
 
                 const conv = convs.find((c) => c.conversation_id === conversationId)
                 if (conv) {
-                    setOtherUser({
-                        id: conv.other_user_id,
-                        username: conv.other_username,
-                        name: conv.other_name,
-                    })
+                    recipientRef.current=conv.other_user_id
+                    ingestDmMessages(currentUserId,conv.other_user_id,data,readStartedAt)
+                    if(bufferedMessages.current.length) ingestDmMessages(currentUserId,conv.other_user_id,bufferedMessages.current)
+                    for(const event of bufferedRecalls.current) ingestDmRecall(currentUserId,conv.other_user_id,event.id,event.at)
+                    bufferedMessages.current=[]
+                    bufferedRecalls.current=[]
+                    const peer={id:conv.other_user_id,username:conv.other_username,name:conv.other_name}
+                    rememberDmPeer(currentUserId,conversationId,peer)
+                    setOtherUser(peer)
                     otherUserNameRef.current = conv.other_username || ''
                 }
             } catch {
@@ -92,40 +99,25 @@ export default function DmChatView({
             active = false
             versionRef.current++
         }
-    }, [conversationId])
+    }, [conversationId, currentUserId,sessionIdentity])
 
     // 实时通道 + 已读 + 心跳
-    const handleInsert = useCallback((msg: { id: string; sender_id: string; content: string; created_at: string; recalled_at: string | null }) => {
-        if (msg.sender_id === currentUserId) return
-        setMessages((prev) => [
-            ...prev,
-            {
-                id: msg.id,
-                sender_id: msg.sender_id,
-                sender_username: otherUserNameRef.current || '',
-                content: msg.recalled_at ? RECALLED_TEXT : msg.content,
-                created_at: msg.created_at,
-                recalled_at: msg.recalled_at,
-                is_mine: false,
-            },
-        ])
+    const handleInsert = useCallback((msg: { id: string; sender_id: string; content: string; created_at: string; recalled_at: string | null; client_request_id?: string | null }) => {
+        if(getSessionIdentity()!==sessionIdentity)return
+        const row={...msg,sender_username:msg.sender_id===currentUserId?'':otherUserNameRef.current,is_mine:msg.sender_id===currentUserId}
+        if(recipientRef.current) ingestDmMessages(currentUserId,recipientRef.current,[row])
+        else bufferedMessages.current.push(row)
         window.dispatchEvent(new CustomEvent('dm-new-message'))
-        markConversationRead(conversationId).catch(() => {})
-    }, [currentUserId, conversationId])
+        if(msg.sender_id!==currentUserId) markConversationRead(conversationId).catch(()=>{})
+    }, [currentUserId, conversationId,sessionIdentity])
 
     const handleUpdate = useCallback((msg: { id: string; recalled_at: string | null }) => {
-        // 消息被撤回 → 更新气泡内容
-        if (msg.recalled_at) {
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.id === msg.id
-                        ? { ...m, recalled_at: msg.recalled_at, content: RECALLED_TEXT }
-                        : m,
-                ),
-            )
+        if (getSessionIdentity()===sessionIdentity && msg.recalled_at) {
+            if(recipientRef.current) ingestDmRecall(currentUserId,recipientRef.current,msg.id,msg.recalled_at)
+            else bufferedRecalls.current.push({id:msg.id,at:msg.recalled_at})
             window.dispatchEvent(new CustomEvent('dm-new-message'))
         }
-    }, [])
+    }, [currentUserId,sessionIdentity])
 
     useDmChannel(conversationId, currentUserId, { onInsert: handleInsert, onUpdate: handleUpdate })
 
@@ -142,10 +134,10 @@ export default function DmChatView({
                 listRef.current.scrollTop = listRef.current.scrollHeight
             }
         }
-    }, [messages])
+    }, [messages, outbox.entries])
 
     const loadOlder = async () => {
-        const oldest = messages.find((message) => !message.id.startsWith('temp-'))
+        const oldest = historyCursor.current
         if (!oldest || loadingMore) return
         const version = conversationVersion.current
         setLoadingMore(true)
@@ -154,10 +146,7 @@ export default function DmChatView({
             const data = await getMessages(conversationId, PAGE_SIZE, oldest)
             if (version !== conversationVersion.current) return
             if (listRef.current && data.length) restoreScroll.current = { height: listRef.current.scrollHeight, top: listRef.current.scrollTop }
-            if (data.length) setMessages((previous) => {
-                const ids = new Set(previous.map((message) => message.id))
-                return [...[...data].reverse().filter((message) => !ids.has(message.id)), ...previous]
-            })
+            if (data.length) { historyCursor.current=data.at(-1)!; ingest(data) }
             setHasMore(data.length === PAGE_SIZE)
         } catch {
             if (version === conversationVersion.current) setLoadError('加载更早消息失败，请重试')
@@ -166,88 +155,39 @@ export default function DmChatView({
         }
     }
 
-    // 发送（乐观）
-    const handleSend = useCallback(async () => {
-        if (!input.trim() || !otherUser || sendingRef.current) return
-        sendingRef.current = true
-
-        const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-        const text = input.trim()
-        const username = getSession()?.username || ''
-
-        // 乐观显示消息，不等待后端
-        setMessages((prev) => [
-            ...prev,
-            {
-                id: tempId,
-                sender_id: currentUserId,
-                sender_username: username,
-                content: text,
-                created_at: new Date().toISOString(),
-                recalled_at: null,
-                is_mine: true,
-            },
-        ])
+    // Sending is an append operation, not a toggle. Preserve every submitted message.
+    const handleSend = (text: string): boolean => {
+        if (!outbox.enqueue(text)) return false
+        clearDraft()
         setInput('')
-        setSendError(null)
-        window.dispatchEvent(new CustomEvent('dm-new-message'))
-        window.dispatchEvent(new CustomEvent('new-dm'))
-
-        try {
-            const realId = await sendMessage(otherUser.id, text)
-            // 替换临时 ID 为真实 ID
-            setMessages((prev) =>
-                prev.map((m) => (m.id === tempId ? { ...m, id: realId } : m)),
-            )
-            // 清理 failedIds 中的残留 tempId（如果之前失败过但这次成功）
-            setFailedIds((prev) => prev.filter(id => id !== tempId))
-            // 成功后补发事件，确保侧栏读到最新数据
-            window.dispatchEvent(new CustomEvent('dm-new-message'))
-            window.dispatchEvent(new CustomEvent('new-dm'))
-        } catch (e: unknown) {
-            setFailedIds((prev) => [...prev, tempId])
-            setSendError((e as { message?: string } | null)?.message || '发送失败')
-        } finally {
-            sendingRef.current = false
-        }
-    }, [input, otherUser, currentUserId])
+        return true
+    }
 
     // 撤回
-    const handleRecall = useCallback(async (messageId: string) => {
+    const handleRecall = async (messageId: string) => {
         try {
             await recallMessage(messageId)
-            setMessages((prev) =>
-                prev.map((m) =>
-                    m.id === messageId ? { ...m, recalled_at: new Date().toISOString(), content: RECALLED_TEXT } : m,
-                ),
-            )
+            recall(messageId, new Date().toISOString())
             window.dispatchEvent(new CustomEvent('dm-new-message'))
         } catch (e: unknown) {
-            alert((e as { message?: string } | null)?.message || '撤回失败')
+            showErrorToast(errorMessage(e, '撤回失败'))
         }
-        setContextMenu(null)
-    }, [])
+    }
 
-    // 右键菜单
-    const handleContextMenu = useCallback(
-        (e: React.MouseEvent, msg: DmMessage) => {
-            e.preventDefault()
-            if (msg.recalled_at) { setContextMenu(null); return }
-            const created = new Date(msg.created_at).getTime()
-            const canRecall = msg.is_mine && !failedIds.includes(msg.id) && !msg.id.startsWith('temp-') && Date.now() - created < RECALL_WINDOW_MS && !msg.recalled_at
-            setContextMenu({ x: Math.max(4, Math.min(e.clientX, window.innerWidth - 210)), y: Math.max(4, Math.min(e.clientY, window.innerHeight - 100)), messageId: msg.id, canRecall, isMine: msg.is_mine, recalled: !!msg.recalled_at, content: msg.content })
-        },
-        [failedIds],
-    )
-
-    // 点击外部关闭右键菜单
-    useEffect(() => {
-        const h = () => setContextMenu(null)
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') h() }
-        window.addEventListener('click', h)
-        window.addEventListener('keydown', onKey)
-        return () => { window.removeEventListener('click', h); window.removeEventListener('keydown', onKey) }
-    }, [])
+    useMenuSource(listRef, target => {
+        if (target.closest('a,button,input,textarea,select') && !target.closest('[data-menu-trigger]')) return null
+        const id = target.closest('[data-message-id]')?.getAttribute('data-message-id')
+        const msg = displayed.find(entry => entry.message.id === id)?.message
+        if (!msg || msg.recalled_at) return null
+        const canRecall = msg.is_mine && !msg.id.startsWith('temp-') && Date.now() - Date.parse(msg.created_at) < RECALL_WINDOW_MS
+        return [
+            { label: '复制原文', action: async () => {
+                try { await copyText(msg.content); showSuccessToast('已复制') }
+                catch { showErrorToast('复制失败，请重试') }
+            }},
+            ...(canRecall ? [{ label: '撤回', action: () => handleRecall(msg.id) }] : []),
+        ]
+    })
 
     return (
         <div className={styles.chatView}>
@@ -260,26 +200,20 @@ export default function DmChatView({
 
             {/* 消息列表 */}
             <div ref={listRef} className={styles.messageList}>
-                {loading ? (
+                {loading && displayed.length===0 ? (
                     <p className={styles.status}>加载中…</p>
                 ) : (
                     <>
                         {hasMore && <button type="button" className={styles.loadMore} disabled={loadingMore} onClick={() => void loadOlder()}>{loadingMore ? '加载中…' : '加载更早的消息'}</button>}
                         {loadError && <p className={styles.sendError}>{loadError}</p>}
-                        {messages.length === 0 ? (
+                        {displayed.length === 0 ? (
                             <p className={styles.status}>开始聊天吧 👋</p>
                         ) : (
-                            messages.map((msg) => (
-                                <MessageBubble
-                                    key={msg.id}
-                                    msg={msg}
-                                    failed={failedIds.includes(msg.id)}
-                                    onContextMenu={handleContextMenu}
-                                />
+                            displayed.map(entry => (
+                                <MessageBubble key={entry.key} msg={entry.message} failed={entry.delivery === 'failed'}
+                                    pending={entry.delivery === 'pending'} deliveryError={entry.error} onRetry={() => outbox.retry(entry.key)}
+                                    onRemove={() => outbox.remove(entry.key)} showMenu />
                             ))
-                        )}
-                        {sendError && (
-                            <div className={styles.sendError}>{sendError}</div>
                         )}
                     </>
                 )}
@@ -287,34 +221,8 @@ export default function DmChatView({
 
             {/* 输入区 */}
             <DmComposer value={input} onChange={setInput} onSubmit={handleSend} />
-            {emojiMenu}
 
-            {/* 右键菜单 */}
-            {contextMenu && (
-                <div
-                    className={styles.contextMenu}
-                    style={{ left: contextMenu.x, top: contextMenu.y }}
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    {!contextMenu.recalled && <button className={styles.contextMenuItem} onClick={async () => {
-                        try {
-                            const current = messages.find(m => m.id === contextMenu.messageId)
-                            if (current && !current.recalled_at) await navigator.clipboard.writeText(current.content)
-                        }
-                        catch { alert('复制失败，请重试') }
-                        finally { setContextMenu(null) }
-                    }}>复制原文</button>}
-                    {contextMenu.isMine && !contextMenu.recalled && (contextMenu.canRecall ? (
-                        <button className={styles.contextMenuItem} onClick={() => handleRecall(contextMenu.messageId)}>
-                            撤回
-                        </button>
-                    ) : (
-                        <button className={`${styles.contextMenuItem} ${styles.contextMenuDisabled}`} disabled>
-                            无法撤回
-                        </button>
-                    ))}
-                </div>
-            )}
+
         </div>
     )
 }

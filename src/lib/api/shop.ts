@@ -89,3 +89,10 @@ export async function rejectTagSubmission(id: string): Promise<{ success: boolea
   if (error) return { success: false, message: error.message }
   return (data ?? { success: false, message: '操作失败' }) as { success: boolean; message: string }
 }
+
+/** 投稿历史只返回当前登录用户自己的记录（包括驳回）。 */
+export async function fetchMyTagSubmissions(offset = 0, limit = 50): Promise<TagSubmission[]> {
+  const { data, error } = await supabase.rpc('get_my_tag_submissions', {p_offset:offset,p_limit:limit})
+  if (error) throw new Error('获取我的投稿失败: ' + error.message)
+  return (data ?? []) as TagSubmission[]
+}

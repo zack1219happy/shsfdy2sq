@@ -1,9 +1,7 @@
 'use client'
 
-import Link from 'next/link'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faComments, faPlus, faPen, faStar } from '@fortawesome/free-solid-svg-icons'
-import styles from '@/styles/filepad.module.css'
+import LinkFilePad from './LinkFilePad'
 
 const links = [
   { href: '/forum', icon: faComments, label: '论坛主页' },
@@ -13,21 +11,5 @@ const links = [
 ]
 
 export default function ForumFilePad() {
-  return (
-    <>
-      <div className={styles.titleRow}>
-        <FontAwesomeIcon icon={faComments} className={styles.titleIcon} />
-        <span className={styles.titleText}>讨论区</span>
-      </div>
-      <div className={styles.treeContainer}>
-        {links.map((link) => (
-          <Link key={link.href} href={link.href} className={styles.treePage}>
-            <span className={styles.chevronSlot} />
-            <FontAwesomeIcon icon={link.icon} className={styles.treeIcon} />
-            <span className={styles.treeLabel}>{link.label}</span>
-          </Link>
-        ))}
-      </div>
-    </>
-  )
+  return <LinkFilePad title="讨论区" icon={faComments} links={links} />
 }

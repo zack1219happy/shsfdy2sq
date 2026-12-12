@@ -1,57 +1,72 @@
 'use client'
 
+import { useListSearch } from '@/components/ListSearch'
+import CommunityTime from '@/components/CommunityTime'
+import { errorMessage, showErrorToast } from '@/lib/toast'
 import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
+import { useMenuSource } from '@/components/ContextMenu'
+import menuStyles from '@/styles/context-menu.module.css'
 import FaIcon from '@/components/FaIcon'
 import RememberScroll from '@/components/RememberScroll'
-import { renderMarkdown } from '@/lib/markdown'
+import { CardLink } from '@/components/CardLink'
 import { getSession } from '@/lib/auth'
+import { PRIVATE_DATA_CLEARED } from '@/lib/private-client-data'
 import { fetchForumPosts, fetchLikedPostIds, togglePinForumPost } from '@/lib/api/forum'
 import type { ForumPost } from '@/types/gist'
-import { formatDate } from '@/lib/forum'
 import { UserName } from '@/components/UserName'
 import styles from '@/styles/forum.module.css'
 
 let cachedForum: { userId: string; posts: ForumPost[]; liked: string[]; tab: string } | null = null
+if(typeof window!=='undefined') window.addEventListener(PRIVATE_DATA_CLEARED,()=>{cachedForum=null})
 
 /* ==============================================================
    论坛列表页
    ============================================================== */
 
 export default function ForumListPage() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const cached = typeof window !== 'undefined' && cachedForum?.userId === getSession()?.userId ? cachedForum : null
   const [posts, setPosts] = useState<ForumPost[]>(() => cached?.posts ?? [])
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set(cached?.liked ?? []))
   const [loadedTab, setLoadedTab] = useState<string | null>(() => cached?.tab ?? null)
   const [error, setError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
+  const searchQuery = searchParams.get('q') ?? ''
+
+  const [retry, setRetry] = useState(0)
+  const requestVersion = useRef(0)
 
   const tab = searchParams.get('my') ? 'my' : searchParams.get('liked') ? 'liked' : 'all'
   const loading = loadedTab !== tab
 
   const loadPosts = useCallback(() => {
     let cancelled = false
+    const owner = getSession()?.userId
+    const versionRef = requestVersion
+    const version = ++versionRef.current
+    const active = () => !cancelled && versionRef.current === version && getSession()?.userId === owner
     Promise.all([
       fetchForumPosts(),
       tab === 'liked' ? fetchLikedPostIds() : Promise.resolve([]),
     ])
       .then(([data, liked]) => {
-        if (cancelled) return
+        if (!active()) return
+        setError(null)
         setPosts(data)
         setLikedIds(new Set(liked))
         const userId = getSession()?.userId
         if (userId) cachedForum = { userId, posts: data, liked, tab }
       })
-      .catch((e: Error) => { if (!cancelled) setError(e.message) })
-      .finally(() => { if (!cancelled) setLoadedTab(tab) })
+      .catch((e: Error) => { if (active()) setError(e.message) })
+      .finally(() => { if (active()) setLoadedTab(tab) })
     return () => { cancelled = true }
   }, [tab])
 
-  useEffect(() => loadPosts(), [loadPosts])
+  useEffect(() => {
+    const cancel = loadPosts()
+    return cancel
+  }, [loadPosts, retry])
 
   // tab 过滤 + 搜索过滤
   const filtered = useMemo(() => {
@@ -65,7 +80,7 @@ export default function ForumListPage() {
     }
 
     if (!searchQuery.trim()) return list
-    const q = searchQuery.toLowerCase()
+    const q = searchQuery.trim().toLowerCase()
     return list.filter(
       (p) =>
         p.title.toLowerCase().includes(q) ||
@@ -74,49 +89,22 @@ export default function ForumListPage() {
     )
   }, [posts, searchQuery, tab, likedIds])
 
-  const showSearch = searchOpen || searchQuery.length > 0
-
-  const goToPost = useCallback((id: string) => {
-    router.push(`/forum/post?id=${id}`)
-  }, [router])
+  const { searchToggle, searchBar } = useListSearch(searchQuery, '搜索帖子', filtered.length, true)
 
   return (
     <div className={styles.page}>
-      <RememberScroll pageKey={`forum:${tab}`} ready={!loading} />
+      <RememberScroll pageKey={`forum:${JSON.stringify([getSession()?.userId ?? '', tab, searchQuery.trim()])}`} ready={!loading} />
       <div className={styles.header}>
         <h2><FaIcon name="comments" /> 讨论区</h2>
         <div className={styles.headerActions}>
-          <button
-            className={`${styles.searchToggle} ${showSearch ? styles.searchToggleActive : ''}`}
-            onClick={() => { setSearchOpen(!showSearch); if (showSearch) setSearchQuery(''); }}
-            title="搜索帖子"
-          >
-            <FaIcon name="search" />
-          </button>
+          {searchToggle}
         </div>
       </div>
 
-      {showSearch && (
-        <div className={styles.searchBar}>
-          <FaIcon name="search" className={styles.searchIcon} />
-          <input
-            className={styles.searchInput}
-            type="text"
-            placeholder="搜索标题、内容或作者…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            autoFocus
-          />
-          {searchQuery.trim() && (
-            <span className={styles.searchCount}>
-              找到 {filtered.length} 条结果
-            </span>
-          )}
-        </div>
-      )}
+      {searchBar}
 
       {loading && <p className={styles.loading}>加载中…</p>}
-      {error && <p className={styles.error}>❌ {error}</p>}
+      {error && <p className={styles.error} role="alert">{error} <button className={`${styles.btn} ${styles.btnOutline}`} onClick={() => setRetry(v => v + 1)}>重试</button></p>}
       {!loading && !error && filtered.length === 0 && (
         <p className={styles.empty}>
           {searchQuery.trim() ? '没有找到匹配的帖子' : '暂无讨论帖，来发第一篇吧 🚀'}
@@ -131,79 +119,13 @@ export default function ForumListPage() {
         )
         return (
           <div className={styles.list}>
-            <PinnedSection posts={pinned} goToPost={goToPost} onRefresh={loadPosts} />
+            <PinnedSection posts={pinned} onRefresh={loadPosts} />
             {byTime.map(post => (
-              <PostCard key={post.id} post={post} onClick={() => goToPost(post.id)} onRefresh={loadPosts} />
+              <PostCard key={post.id} post={post} onRefresh={loadPosts} />
             ))}
           </div>
         )
       })()}
-    </div>
-  )
-}
-
-/* ==============================================================
-   ContextMenu — 悬浮右键菜单
-   ============================================================== */
-
-interface ContextMenuState {
-  x: number
-  y: number
-  postId: string
-  isPinned: boolean
-}
-
-function ContextMenu({ menu, onClose, onTogglePin }: {
-  menu: ContextMenuState
-  onClose: () => void
-  onTogglePin: (postId: string) => void
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose()
-      }
-    }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [onClose])
-
-  return (
-    <div
-      ref={ref}
-      style={{
-        position: 'fixed',
-        left: menu.x,
-        top: menu.y,
-        background: 'var(--color-bg-card)',
-        border: '1px solid var(--color-border)',
-        borderRadius: 'var(--border-radius)',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-        zIndex: 1000,
-        padding: '4px 0',
-        minWidth: 140,
-      }}
-    >
-      <button
-        onClick={() => { onTogglePin(menu.postId); onClose() }}
-        style={{
-          display: 'block',
-          width: '100%',
-          padding: '8px 16px',
-          border: 'none',
-          background: 'none',
-          cursor: 'pointer',
-          fontSize: '0.85rem',
-          textAlign: 'left',
-          color: 'var(--color-text)',
-        }}
-        onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-bg-hover)')}
-        onMouseLeave={(e) => (e.currentTarget.style.background = 'none')}
-      >
-        {menu.isPinned ? '📌 取消置顶' : '📌 置顶帖子'}
-      </button>
     </div>
   )
 }
@@ -215,9 +137,8 @@ function ContextMenu({ menu, onClose, onTogglePin }: {
 
 const PIN_KEY = 'forum_pinned_section'
 
-function PinnedSection({ posts, goToPost, onRefresh }: {
+function PinnedSection({ posts, onRefresh }: {
   posts: ForumPost[]
-  goToPost: (id: string) => void
   onRefresh: () => void
 }) {
   const pinKey = useMemo(() => posts.map(p => p.id).sort().join(','), [posts])
@@ -262,120 +183,44 @@ function PinnedSection({ posts, goToPost, onRefresh }: {
         <span><span style={{ fontSize: '0.72rem', opacity: 0.5 }}>{collapsed ? '▸' : '▾'}</span> 📌 {posts.length} 个置顶</span>
       </div>
       {!collapsed && posts.map(post => (
-        <PinnedPostCard key={post.id} post={post} onClick={() => goToPost(post.id)} onRefresh={onRefresh} />
+        <PostCard compact key={post.id} post={post} onRefresh={onRefresh} />
       ))}
     </div>
   )
 }
 
-function PinnedPostCard({ post, onClick, onRefresh }: {
-  post: ForumPost
-  onClick: () => void
-  onRefresh: () => void
-}) {
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
-  const session = getSession()
-  const isAdmin = session && isAdminRole(session.role)
-
-  const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    if (!isAdmin) return
-    e.preventDefault()
-    e.stopPropagation()
-    setContextMenu({ x: e.clientX, y: e.clientY, postId: post.id, isPinned: true })
-  }, [isAdmin, post.id])
-
-  const handleTogglePin = useCallback(async (postId: string) => {
-    try {
-      await togglePinForumPost(postId)
-      onRefresh()
-    } catch {}
-  }, [onRefresh])
-
-  return (
-    <>
-      <div
-        className={`${styles.postCard} ${styles.postCardPinned}`}
-        onClick={onClick}
-        onContextMenu={handleContextMenu}
-        role="button" tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter') onClick() }}
-        style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px' }}
-      >
-        <div className={styles.postTitle} style={{ marginBottom: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          <span dangerouslySetInnerHTML={{ __html: renderMarkdown(post.title) }} />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, fontSize: '0.82rem', color: 'var(--color-text-light)' }}>
-          <span>{formatDate(post.created_at)}</span>
-          <UserName username={post.author_username} userId={post.author_id} className={styles.postAuthor} />
-        </div>
-      </div>
-      {contextMenu && (
-        <ContextMenu
-          menu={contextMenu}
-          onClose={() => setContextMenu(null)}
-          onTogglePin={handleTogglePin}
-        />
-      )}
-    </>
-  )
-}
-
-/* ==============================================================
-   PostCard — 帖子卡片
-   ============================================================== */
-
-function PostCard({ post, onClick, onRefresh }: { post: ForumPost; onClick: () => void; onRefresh: () => void }) {
+function PostCard({ post, onRefresh, compact = false }: { post: ForumPost; onRefresh: () => void; compact?: boolean }) {
   const score = post.upvotes - post.downvotes
-  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
   const session = getSession()
   const isAdmin = session && isAdminRole(session.role)
-
-  const handleContextMenu = useCallback((e: React.MouseEvent) => {
-    if (!isAdmin) return
-    e.preventDefault()
-    e.stopPropagation()
-    setContextMenu({ x: e.clientX, y: e.clientY, postId: post.id, isPinned: !!post.is_pinned })
-  }, [isAdmin, post.id, post.is_pinned])
-
-  const handleTogglePin = useCallback(async (postId: string) => {
+  const handleTogglePin = useCallback(async () => {
     try {
-      await togglePinForumPost(postId)
+      await togglePinForumPost(post.id)
       onRefresh()
-    } catch {
-      // Silently handle error
-    }
-  }, [onRefresh])
+    } catch (e) { showErrorToast(errorMessage(e, '置顶操作失败')) }
+  }, [onRefresh, post.id])
 
+  useMenuSource(cardRef, target => {
+    if (!isAdmin || (target.closest('a,button,input,textarea,select') && !target.closest('[data-menu-trigger], [data-card-link]'))) return null
+    return [{ label: post.is_pinned ? '取消置顶' : '置顶帖子', action: handleTogglePin }]
+  })
+  const author = <UserName username={post.author_username} userId={post.author_id} className={styles.postAuthor} />
+  const time = <span><CommunityTime value={post.created_at}/></span>
   return (
-    <>
-      <div className={styles.postCard}
-        onClick={onClick}
-        onContextMenu={handleContextMenu}
-        role="button" tabIndex={0}
-        onKeyDown={(e) => { if (e.key === 'Enter') onClick() }}
-        style={contextMenu ? { position: 'relative' } : undefined}
-      >
-        <div className={`${styles.postTitle} ${post.is_pinned ? styles.postTitlePinned : ''}`}>
-          {post.is_pinned && <span className={styles.pinBadge}>置顶</span>}
-          <span dangerouslySetInnerHTML={{ __html: renderMarkdown(post.title) }} />
-        </div>
-        <div className={styles.postMeta}>
-          <UserName username={post.author_username} userId={post.author_id} className={styles.postAuthor} />
-          <span>{formatDate(post.created_at)}</span>
-          <div className={styles.postStats}>
-            <span className={`${styles.statBadge} ${score > 0 ? styles.statBadgeUpvoted : ''}`}>
-              ️ {score > 0 ? '+' + score : score}
-            </span>
-          </div>
-        </div>
+    <div className={compact ? `${styles.postCard} ${styles.postCardPinned} ${styles.compactPostCard}` : styles.postCard}
+      data-link-card="" ref={cardRef}>
+      <div className={`${styles.postTitle} ${compact ? styles.compactPostTitle : post.is_pinned ? styles.postTitlePinned : ''}`}>
+        {!compact && post.is_pinned && <span className={styles.pinBadge}>置顶</span>}
+        <CardLink href={`/forum/post?id=${encodeURIComponent(post.id)}`} title={post.title} />
       </div>
-      {contextMenu && (
-        <ContextMenu
-          menu={contextMenu}
-          onClose={() => setContextMenu(null)}
-          onTogglePin={handleTogglePin}
-        />
-      )}
-    </>
+      <div className={compact ? styles.compactPostMeta : styles.postMeta}>
+        {compact ? <>{time}{author}</> : <>{author}{time}</>}
+        {isAdmin && <button type="button" data-menu-trigger="" aria-label="帖子快捷操作" aria-haspopup="menu" className={menuStyles.trigger}>···</button>}
+        {!compact && <div className={styles.postStats}>
+          <span className={`${styles.statBadge} ${score > 0 ? styles.statBadgeUpvoted : ''}`}>{score > 0 ? '+' + score : score}</span>
+        </div>}
+      </div>
+    </div>
   )
 }

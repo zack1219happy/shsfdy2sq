@@ -29,7 +29,8 @@ interface ElectronWindow extends Window {
 export default function ExternalLinkHandler({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
+      if(e.defaultPrevented || e.button!==0 || !(e.target instanceof Element)) return
+      const a = e.target.closest<HTMLAnchorElement>('a[href]')
       if (!a) return
 
       const href = a.getAttribute('href')
@@ -48,12 +49,13 @@ export default function ExternalLinkHandler({ children }: { children: React.Reac
       // 判断是否是外部链接
       try {
         const url = new URL(href, window.location.origin)
-        if (url.origin !== window.location.origin) {
+        if ((url.protocol==='http:'||url.protocol==='https:') && url.origin !== window.location.origin) {
+          const electronWindow = window as ElectronWindow
+          if (downloadCachedAttachment(url.href)) { e.preventDefault(); e.stopPropagation(); return }
+          if(!electronWindow.electronAPI?.isElectron && (e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||a.target))return
           e.preventDefault()
           e.stopPropagation()
-          if (downloadCachedAttachment(url.href)) return
           // Electron 环境走系统浏览器打开
-          const electronWindow = window as ElectronWindow
           if (electronWindow.electronAPI?.isElectron) {
             electronWindow.electronAPI.openExternal(url.href)
           } else {

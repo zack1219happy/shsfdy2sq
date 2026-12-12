@@ -1,6 +1,8 @@
 /**
  * 认证逻辑层 — Supabase Auth 驱动
  */
+import { COMMUNITY_REQUEST_TIMEOUT_MS } from "./network-policy";
+import { clearPrivateClientData } from "./private-client-data";
 import { AUTH_STORAGE_PREFIX, supabase } from "./supabase";
 import { isAuthSessionMissingError, type AuthError } from "@supabase/supabase-js";
 import { SHANGHAI_TIME_ZONE } from "./constants";
@@ -10,7 +12,7 @@ export const SESSION_KEY = "wiki_session";
 /** Poll well inside the five-minute revocation deadline. */
 export const SESSION_CHECK_INTERVAL_MS = 60 * 1000;
 export const SESSION_REVOCATION_DEADLINE_MS = 5 * 60 * 1000;
-const SESSION_REQUEST_TIMEOUT_MS = 12 * 1000;
+const SESSION_REQUEST_TIMEOUT_MS = COMMUNITY_REQUEST_TIMEOUT_MS;
 let sessionRevision = 0;
 let pendingSignOut: Promise<void> | null = null;
 let loginInProgress = false;
@@ -35,6 +37,12 @@ export interface UserSession {
   name: string;
   role: string;
   loginTime: string;
+  /** Stable across verification/refresh; changes only on a new login. */
+  sessionEpoch?: string;
+}
+
+export function getSessionIdentity(session: UserSession | null = getSession()): string {
+  return session ? JSON.stringify([session.userId,session.sessionEpoch ?? session.loginTime]) : '';
 }
 
 export function getSession(): UserSession | null {
@@ -122,6 +130,7 @@ export function clearStoredSession(): void {
   if (typeof window === "undefined") return;
   sessionRevision++;
   lastVerified = null;
+  clearPrivateClientData();
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
   for (const key of AUTH_STORAGE_KEYS) localStorage.removeItem(key);
@@ -139,6 +148,7 @@ function clearLocalAuthSession(ban?: AccountBan, revoked = false): Promise<void>
   // 立即撤销应用身份；SDK 注销完成后再清理其凭据。
   sessionRevision++;
   lastVerified = null;
+  clearPrivateClientData();
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
   // Once the server has confirmed revocation, remove the expired credentials
@@ -342,9 +352,11 @@ async function performLogin(nameOrUsername: string, credential: string): Promise
     name: user.name,
     role: user.role || "user",
     loginTime: new Date().toISOString(),
+    sessionEpoch: globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)+Math.random().toString(36),
   };
   sessionRevision++;
   lastVerified = { userId: session.userId, at: Date.now() };
+  clearPrivateClientData();
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   return { success: true, message: "登录成功" };
 }
@@ -396,8 +408,10 @@ export function tryRestoreSessionFromAuth(force = false): Promise<void> {
         name: current.name,
         role: current.role,
         loginTime: new Date().toISOString(),
+        sessionEpoch: previous?.userId === current.id ? previous.sessionEpoch ?? previous.loginTime : (globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)+Math.random().toString(36)),
       };
       localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
+      if(previous && getSessionIdentity(previous)!==getSessionIdentity(restored)) clearPrivateClientData();
       localStorage.setItem(SESSION_KEY, JSON.stringify(restored));
       lastVerified = { userId: restored.userId, at: Date.now() };
       if (!previous || previous.userId !== restored.userId || previous.username !== restored.username ||

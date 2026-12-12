@@ -14,6 +14,8 @@ import { getSession } from '@/lib/auth'
 import { createUploadId } from '@/lib/upload-id'
 import FaIcon from '@/components/FaIcon'
 import styles from '@/styles/markdown-editor.module.css'
+import modalStyles from '@/styles/modal.module.css'
+import { ModalActions, useModalBusy } from '@/components/Modal'
 
 /* ---------- 常量 ---------- */
 
@@ -102,6 +104,8 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
   const [dragOver, setDragOver] = useState(false)
 
   const [uploading, setUploading] = useState(false)
+  const uploadPending = useRef(false)
+  const setModalBusy = useModalBusy()
   const [uploadedUrl, setUploadedUrl] = useState('')
   const [altText, setAltText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -113,6 +117,7 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
   /* ---- 上传核心 ---- */
 
   const handleFile = useCallback(async (file: File) => {
+    if (uploadPending.current) return
     // 清理上次状态
     setError(null)
     setUploadedUrl('')
@@ -137,6 +142,8 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
       return
     }
 
+    uploadPending.current = true
+    setModalBusy(true)
     setUploading(true)
 
     try {
@@ -176,9 +183,11 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
     } catch (e) {
       setError((e as { message?: string })?.message || '上传失败，请重试')
     } finally {
+      uploadPending.current = false
+      setModalBusy(false)
       setUploading(false)
     }
-  }, [])
+  }, [setModalBusy])
 
   /* ---- 文件选择 ---- */
 
@@ -225,6 +234,7 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
 
   useEffect(() => {
     const handler = (e: ClipboardEvent) => {
+      if (!dropRef.current?.closest('dialog')?.contains(document.activeElement)) return
       const file = getImageFromClipboard(e)
       if (file) {
         e.preventDefault()
@@ -350,23 +360,24 @@ export default function ImageUploadDialog({ onFinish, onClose }: Props) {
       </div>
 
       {/* 操作按钮 */}
-      <div className={styles.uploadActions}>
+      <ModalActions>
         <button
-          className={`${styles.dialogBtn} ${styles.dialogBtnCancel}`}
+          className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnCancel}`}
           onClick={onClose}
+          disabled={uploading}
           type="button"
         >
           取消
         </button>
         <button
-          className={`${styles.dialogBtn} ${styles.dialogBtnConfirm}`}
+          className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnConfirm}`}
           onClick={handleConfirm}
-          disabled={!effectiveUrl.trim()}
+          disabled={uploading || !effectiveUrl.trim()}
           type="button"
         >
           确定
         </button>
-      </div>
+      </ModalActions>
     </div>
   )
 }

@@ -13,6 +13,8 @@ import {
   uploadUserFile,
 } from '@/lib/api/files'
 import styles from '@/styles/markdown-editor.module.css'
+import modalStyles from '@/styles/modal.module.css'
+import { ModalActions, useModalBusy } from '@/components/Modal'
 
 interface Props {
   onFinish: (data: Record<string, string>) => void
@@ -32,6 +34,8 @@ export default function FileUploadDialog({ onFinish, onClose }: Props) {
   const [loadingSlot, setLoadingSlot] = useState(true)
   const [slot, setSlot] = useState<FileSlot | null>(null)
   const [uploading, setUploading] = useState(false)
+  const uploadPending = useRef(false)
+  const setModalBusy = useModalBusy()
   const [uploaded, setUploaded] = useState<UploadedFile | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -56,12 +60,15 @@ export default function FileUploadDialog({ onFinish, onClose }: Props) {
   }, [])
 
   const handleFile = useCallback(async (file: File) => {
+    if (uploadPending.current) return
     setError(null)
     setUploaded(null)
     if (file.size > MAX_FILE_SIZE) {
       setError(`文件超过 ${MAX_FILE_SIZE / (1024 * 1024)}MB 限制（当前 ${formatBytes(file.size)}）`)
       return
     }
+    uploadPending.current = true
+    setModalBusy(true)
     setUploading(true)
     try {
       const result = await uploadUserFile(file)
@@ -75,9 +82,11 @@ export default function FileUploadDialog({ onFinish, onClose }: Props) {
     } catch (e) {
       setError(e instanceof Error ? e.message : '上传失败，请重试')
     } finally {
+      uploadPending.current = false
+      setModalBusy(false)
       setUploading(false)
     }
-  }, [refreshSlot])
+  }, [refreshSlot, setModalBusy])
 
   const handleConfirm = () => {
     if (!uploaded) return
@@ -160,19 +169,19 @@ export default function FileUploadDialog({ onFinish, onClose }: Props) {
         </div>
       )}
 
-      <div className={styles.uploadActions}>
-        <button className={`${styles.dialogBtn} ${styles.dialogBtnCancel}`} onClick={onClose} type="button">
+      <ModalActions>
+        <button className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnCancel}`} onClick={onClose} disabled={uploading} type="button">
           取消
         </button>
         <button
-          className={`${styles.dialogBtn} ${styles.dialogBtnConfirm}`}
+          className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnConfirm}`}
           onClick={handleConfirm}
           disabled={!uploaded || uploading}
           type="button"
         >
           插入链接
         </button>
-      </div>
+      </ModalActions>
     </div>
   )
 }

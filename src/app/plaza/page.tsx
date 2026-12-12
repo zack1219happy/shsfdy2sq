@@ -1,20 +1,30 @@
 'use client'
 
-import { isAdminRole } from '@/lib/permissions'
+import { plazaArticleHref, plazaCollectionHref } from '@/lib/plaza-routes'
+import { useListSearch } from '@/components/ListSearch'
+import CommunityTime from '@/components/CommunityTime'
+import PlazaArticleCard from '@/components/PlazaArticleCard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import RememberScroll from '@/components/RememberScroll'
+import { CardLink } from '@/components/CardLink'
 import { renderMarkdown } from '@/lib/markdown'
 import { getSession } from '@/lib/auth'
+import { PRIVATE_DATA_CLEARED } from '@/lib/private-client-data'
+import { ListViewCache, listRevision, mergeListRows, replaceListQuery } from '@/lib/list-view'
 import { fetchPlazaCategories, fetchPlazaFeed, type PlazaFeedSort } from '@/lib/api/plaza'
-import { formatDate } from '@/lib/forum'
-import type { PlazaArticleFeedItem, PlazaArticleListResult, PlazaCategory, PlazaCollectionFeedItem, PlazaFeedItem } from '@/types/plaza'
+import type { PlazaArticleFeedItem, PlazaCategory, PlazaCollectionFeedItem, PlazaFeedItem } from '@/types/plaza'
 import { UserName } from '@/components/UserName'
 import styles from '@/styles/forum.module.css'
 
 const PAGE_SIZE = 50
-let cachedPlaza: { key: string; items: PlazaFeedItem[]; hasMore: boolean } | null = null
+type PlazaView = { items: PlazaFeedItem[]; offset: number; hasMore: boolean }
+const cachedPlaza = new ListViewCache<PlazaView>(12,'plaza')
+if(typeof window!=='undefined') window.addEventListener(PRIVATE_DATA_CLEARED,()=>cachedPlaza.clear())
+const emptyView: PlazaView = { items: [], offset: 0, hasMore: false }
+const sorts: PlazaFeedSort[] = ['created_at:desc', 'created_at:asc', 'updated_at:desc', 'updated_at:asc', 'latest_comment:desc', 'latest_comment:asc', 'likes:desc', 'likes:asc']
+const itemId = (item: PlazaFeedItem) => item.result_type === 'article' ? 'a:' + item.id : 'c:' + item.collection_key
 
 /* ==============================================================
    广场列表页 — 文章卡片
@@ -23,22 +33,30 @@ let cachedPlaza: { key: string; items: PlazaFeedItem[]; hasMore: boolean } | nul
    ============================================================== */
 
 export default function PlazaListPage() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const categoryId = searchParams.get('category_id') || null
   const tab = searchParams.get('my') ? 'my' : searchParams.get('liked') ? 'liked' : 'all'
-  const cacheKey = `${getSession()?.userId ?? ''}:${tab}:${categoryId ?? ''}`
-  const cached = typeof window !== 'undefined' && getSession()?.userId && cachedPlaza?.key === cacheKey ? cachedPlaza : null
-  const [items, setItems] = useState<PlazaFeedItem[]>(() => cached?.items ?? [])
-  const [loading, setLoading] = useState(() => !cached)
+  const owner = getSession()?.userId ?? ''
+  const searchQuery = searchParams.get('q') ?? ''
+  const sortParam = searchParams.get('sort') as PlazaFeedSort | null
+  const sort = sortParam && sorts.includes(sortParam) ? sortParam : 'created_at:desc'
+  const expandCollections = searchParams.get('expanded') === '1'
+  const cacheKey = JSON.stringify([owner, tab, categoryId, searchQuery.trim(), sort, expandCollections])
+  const cached = owner ? cachedPlaza.get(cacheKey) : undefined
+  const [result, setResult] = useState<{ key: string; view: PlazaView }>(() => ({ key: cacheKey, view: cached ?? emptyView }))
+  const [completedKey, setCompletedKey] = useState<string | null>(() => cached ? cacheKey : null)
+  const activeView = result.key === cacheKey ? result.view : cached ?? emptyView
+  const { items, hasMore, offset } = activeView
+  const loading = completedKey !== cacheKey && !cached
   const [loadingMore, setLoadingMore] = useState(false)
-  const [hasMore, setHasMore] = useState(() => cached?.hasMore ?? false)
+  const [refreshing, setRefreshing] = useState(false)
+  const busy = useRef(false)
   const requestVersion = useRef(0)
-  const [error, setError] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [sort, setSort] = useState<PlazaFeedSort>('created_at:desc')
-  const [expandCollections, setExpandCollections] = useState(false)
+  const [failure, setFailure] = useState<{ key: string; message: string; more: boolean } | null>(null)
+  const error = failure?.key === cacheKey ? failure.message : null
+  const [retry, setRetry] = useState(0)
+  const lastRetry = useRef(0)
+
   const [categories, setCategories] = useState<PlazaCategory[]>([])
 
   // 加载分类（用于显示标题）
@@ -57,86 +75,97 @@ export default function PlazaListPage() {
     return '文章广场'
   }, [categoryId, categories, tab])
 
+  const fetchPage = useCallback((offset: number, limit = PAGE_SIZE) => fetchPlazaFeed(
+    categoryId || undefined, searchQuery.trim() || undefined, limit, offset,
+    tab === 'my', tab === 'liked', sort, expandCollections,
+  ), [categoryId, searchQuery, tab, sort, expandCollections])
+
+  // Fetch an entire prefix atomically into a replacement view, with up to 200
+  // rows per request (the server's documented cap). Do not splice a stale tail.
+  const fetchPrefix = useCallback(async (target: number, active: () => boolean): Promise<PlazaView | null> => {
+    let next: PlazaView = {items:[],offset:0,hasMore:true}
+    while (next.hasMore && next.offset < target) {
+      const limit = Math.min(200,target-next.offset)
+      const batch = await fetchPage(next.offset,limit)
+      if (!active()) return null
+      next = {items:mergeListRows(next.items,batch,itemId),offset:next.offset+batch.length,hasMore:batch.length===limit}
+    }
+    return next
+  }, [fetchPage])
+
   useEffect(() => {
-    let cancelled = false
     const versionRef = requestVersion
     const version = ++versionRef.current
-    const timer = setTimeout(() => {
-      const currentCache = !searchQuery && sort === 'created_at:desc' && !expandCollections && getSession()?.userId && cachedPlaza?.key === cacheKey ? cachedPlaza : null
-      if (!currentCache) setLoading(true)
+    const currentCache = owner ? cachedPlaza.get(cacheKey) : undefined
+    const revision = listRevision('plaza')
+    busy.current = true
+    const active = () => requestVersion.current === version && (getSession()?.userId ?? '') === owner
+    const timer = setTimeout(async () => {
+      if (!active()) return
       setLoadingMore(false)
-      setError(null)
-      if (!currentCache) { setItems([]); setHasMore(false) }
-      fetchPlazaFeed(
-        categoryId || undefined,
-        searchQuery.trim() || undefined,
-        PAGE_SIZE,
-        0,
-        tab === 'my' ? true : undefined,
-        tab === 'liked' ? true : undefined,
-        sort,
-        expandCollections,
-      )
-        .then((data) => {
-          if (cancelled) return
-          const ids = new Set(data.map(item => item.result_type === 'article' ? `a:${item.id}` : `c:${item.collection_key}`))
-          const merged = currentCache && currentCache.items.length > PAGE_SIZE
-            ? [...data, ...currentCache.items.slice(PAGE_SIZE).filter(item => !ids.has(item.result_type === 'article' ? `a:${item.id}` : `c:${item.collection_key}`))] : data
-          const more = currentCache && currentCache.items.length > PAGE_SIZE ? currentCache.hasMore : data.length === PAGE_SIZE
-          setItems(merged)
-          setHasMore(more)
-          if (!searchQuery && sort === 'created_at:desc' && !expandCollections && getSession()?.userId) cachedPlaza = { key: cacheKey, items: merged, hasMore: more }
-        })
-        .catch((e: Error) => { if (!cancelled) setError(e.message) })
-        .finally(() => { if (!cancelled) setLoading(false) })
-    }, 300)
-    return () => { cancelled = true; if (versionRef.current === version) versionRef.current++; clearTimeout(timer) }
-  }, [categoryId, tab, searchQuery, sort, expandCollections, cacheKey])
+      setFailure(null)
+      const force = lastRetry.current !== retry
+      lastRetry.current = retry
+      // Fresh cache on navigation back: retain position without any extra RPC.
+      if (currentCache && cachedPlaza.fresh(cacheKey) && !force) {
+        setResult({key:cacheKey,view:currentCache})
+        setCompletedKey(cacheKey)
+        setRefreshing(false)
+        busy.current=false
+        return
+      }
+      setRefreshing(true)
+      try {
+        const next=await fetchPrefix(Math.max(PAGE_SIZE,currentCache?.offset??0),active)
+        if (!next || !active()) return
+        setResult({key:cacheKey,view:next})
+        if (owner) cachedPlaza.set(cacheKey,next,revision)
+      } catch (e) {
+        if (active()) setFailure({key:cacheKey,message:e instanceof Error?e.message:'加载失败',more:false})
+      } finally {
+        if (active()) {setCompletedKey(cacheKey);setRefreshing(false);busy.current=false}
+      }
+    },currentCache || !searchQuery.trim()?0:250)
+    return ()=>{versionRef.current++;clearTimeout(timer);busy.current=false}
+  }, [cacheKey,owner,fetchPrefix,retry,searchQuery])
 
   const loadMore = async () => {
-    if (loadingMore) return
+    if (busy.current || loading || !hasMore) return
     const version = requestVersion.current
+    const revision = listRevision('plaza')
+    const active = () => version === requestVersion.current && (getSession()?.userId ?? '') === owner
+    busy.current=true
     setLoadingMore(true)
-    setError(null)
+    setFailure(null)
     try {
-      const data = await fetchPlazaFeed(categoryId || undefined, searchQuery.trim() || undefined, PAGE_SIZE, items.length, tab === 'my', tab === 'liked', sort, expandCollections)
-      if (version !== requestVersion.current) return
-      const next = [...items, ...data]
-      setItems(next)
-      if (!searchQuery && sort === 'created_at:desc' && !expandCollections && getSession()?.userId) cachedPlaza = { key: cacheKey, items: next, hasMore: data.length === PAGE_SIZE }
-      setHasMore(data.length === PAGE_SIZE)
-    } catch (e) {
-      if (version === requestVersion.current) setError(e instanceof Error ? e.message : '加载更多失败')
+      let next: PlazaView | null
+      const fresh = !owner || cachedPlaza.fresh(cacheKey)
+      if (!fresh) next = await fetchPrefix(offset+PAGE_SIZE,active)
+      else {
+        const batch=await fetchPage(offset)
+        next={items:mergeListRows(items,batch,itemId),offset:offset+batch.length,hasMore:batch.length===PAGE_SIZE}
+      }
+      if (!next || !active()) return
+      setResult({key:cacheKey,view:next})
+      if(owner) cachedPlaza.set(cacheKey,next,revision,fresh)
+    } catch(e) {
+      if(active()) setFailure({key:cacheKey,message:e instanceof Error?e.message:'加载更多失败',more:true})
     } finally {
-      if (version === requestVersion.current) setLoadingMore(false)
+      if(active()) {setLoadingMore(false);busy.current=false}
     }
   }
 
   const displayItems = items
 
-  const showSearch = searchOpen || searchQuery.length > 0
+  const { searchToggle, searchBar } = useListSearch(searchQuery, '搜索文章', displayItems.length, false)
 
-  const goToArticle = useCallback((article: PlazaArticleFeedItem) => {
-    const params = new URLSearchParams({ slug: article.slug })
-    if (article.collection_author_id && article.collection_prefix) {
-      params.set('from', 'collection')
-      params.set('collection_author_id', article.collection_author_id)
-      params.set('collection_prefix', article.collection_prefix)
-    }
-    router.push('/plaza/post?' + params.toString())
-  }, [router])
-
-  const goToCollection = useCallback((item: PlazaCollectionFeedItem) => {
-    const params = new URLSearchParams({
-      author_id: item.collection_author_id,
-      prefix: item.collection_prefix,
-    })
-    router.push('/plaza/collection?' + params.toString())
-  }, [router])
+  const articleHref = (article: PlazaArticleFeedItem) => plazaArticleHref(article.slug,
+    article.collection_author_id && article.collection_prefix ? {authorId:article.collection_author_id,prefix:article.collection_prefix} : undefined)
+  const collectionHref = (item: PlazaCollectionFeedItem) => plazaCollectionHref(item.collection_author_id,item.collection_prefix)
 
   return (
     <div className={styles.page}>
-      <RememberScroll pageKey={`plaza:${tab}:${categoryId ?? ''}`} ready={!loading} />
+      <RememberScroll pageKey={`plaza:${cacheKey}`} ready={!loading} />
       <div className={styles.header}>
         <h2><FaIcon name="newspaper" /> {headerTitle}</h2>
         <div className={styles.headerActions}>
@@ -144,7 +173,7 @@ export default function PlazaListPage() {
             className={`${styles.btn} ${styles.btnOutline}`}
             aria-label="文章排序方式"
             value={sort}
-            onChange={(e) => setSort(e.target.value as PlazaFeedSort)}
+            onChange={(e) => replaceListQuery({ sort: e.target.value === 'created_at:desc' ? null : e.target.value })}
             style={{ minWidth: 0, maxWidth: 230 }}
           >
             <option value="created_at:desc">发布时间：新到旧</option>
@@ -158,42 +187,19 @@ export default function PlazaListPage() {
           </select>
           <button
             className={`${styles.btn} ${styles.btnOutline}`}
-            onClick={() => setExpandCollections((expanded) => !expanded)}
+            onClick={() => replaceListQuery({ expanded: expandCollections ? null : '1' })}
             aria-pressed={expandCollections}
           >
             {expandCollections ? '折叠成集锦' : '全部展开'}
           </button>
-          <button
-            className={`${styles.searchToggle} ${showSearch ? styles.searchToggleActive : ''}`}
-            onClick={() => { setSearchOpen(!showSearch); if (showSearch) setSearchQuery(''); }}
-            title="搜索文章"
-          >
-            <FaIcon name="search" />
-          </button>
+          {searchToggle}
         </div>
       </div>
 
-      {showSearch && (
-        <div className={styles.searchBar}>
-          <FaIcon name="search" className={styles.searchIcon} />
-          <input
-            className={styles.searchInput}
-            type="text"
-            placeholder="搜索标题、内容或作者…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            autoFocus
-          />
-          {searchQuery.trim() && (
-            <span className={styles.searchCount}>
-              已显示 {displayItems.length} 条结果
-            </span>
-          )}
-        </div>
-      )}
+      {searchBar}
 
       {loading && <p className={styles.loading}>加载中…</p>}
-      {error && <p className={styles.error}>❌ {error}</p>}
+      {error && <p className={styles.error} role="alert">{error} <button className={`${styles.btn} ${styles.btnOutline}`} onClick={() => failure?.more ? void loadMore() : setRetry(v => v + 1)}>重试</button></p>}
       {!loading && !error && displayItems.length === 0 && (
         <p className={styles.empty}>
           {searchQuery.trim() ? '没有找到匹配的文章或集锦' : '还没有文章，来发第一篇吧 ✍️'}
@@ -207,77 +213,34 @@ export default function PlazaListPage() {
               <CollectionCard
                 key={item.collection_key}
                 collection={item}
-                onClick={() => goToCollection(item)}
+                href={collectionHref(item)}
               />
             ) : (
-              <ArticleCard
+              <PlazaArticleCard
                 key={item.id}
                 article={item}
-                onClick={() => goToArticle(item)}
+                href={articleHref(item)}
               />
             )
           ))}
         </div>
       )}
-      {!loading && hasMore && <button data-scroll-load-more className={`${styles.btn} ${styles.btnOutline}`} disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? '加载中…' : '加载更多'}</button>}
+      {!loading && hasMore && <button data-scroll-load-more={error ? undefined : true} className={`${styles.btn} ${styles.btnOutline}`} disabled={loadingMore || refreshing} onClick={() => void loadMore()}>{loadingMore ? '加载中…' : '加载更多'}</button>}
     </div>
   )
 }
 
-/* ==============================================================
-   ArticleCard — 文章卡片
-   复用论坛 postCard 样式，带内联赞按钮和点赞数
-   ============================================================== */
-
-function ArticleCard({ article, onClick }: { article: PlazaArticleListResult; onClick: () => void }) {
-  const score = (article.like_count ?? 0) - (article.downvote_count ?? 0)
-  const session = getSession()
-  const isAdmin = session && isAdminRole(session.role)
-  return (
-    <div
-      className={styles.postCard}
-      data-plaza-result-type="article"
-      onClick={onClick}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter') onClick() }}
-    >
-      <div className={styles.postTitle} style={{ position: 'relative' }}>
-        <span dangerouslySetInnerHTML={{ __html: renderMarkdown(article.title) }} />
-        {isAdmin && article.is_awarded && (
-          <span style={{ position: 'absolute', top: 0, right: 0, fontSize: '0.72rem', opacity: 0.45, lineHeight: 1 }}>
-            🏅
-          </span>
-        )}
-      </div>
-      <div className={styles.postMeta}>
-        <UserName username={article.author_username} userId={article.author_id} className={styles.postAuthor} />
-        <span>{formatDate(article.created_at)}</span>
-        {!article.is_public && <span style={{ color: '#b35a00', fontSize: '0.78rem' }}>🔒 私密</span>}
-        <div className={styles.postStats}>
-          <span className={`${styles.statBadge} ${score > 0 ? styles.statBadgeUpvoted : ''}`}>
-            ️ {score > 0 ? '+' + score : score}
-          </span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function CollectionCard({ collection, onClick }: { collection: PlazaCollectionFeedItem; onClick: () => void }) {
+function CollectionCard({ collection, href }: { collection: PlazaCollectionFeedItem; href: string }) {
   return (
     <div
       className={styles.postCard}
       data-plaza-result-type="collection"
       data-collection-prefix={collection.collection_title}
-      onClick={onClick}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter') onClick() }}
+      data-link-card=""
     >
       <div className={styles.postTitle}>
         <span className={styles.collectionBadge}>集锦</span>
-        <span dangerouslySetInnerHTML={{ __html: renderMarkdown(collection.collection_title) }} />
+        <CardLink href={href} title={collection.collection_title} />
       </div>
       <div className={styles.collectionLatestTitle}>
         最新文章：<span dangerouslySetInnerHTML={{ __html: renderMarkdown(collection.collection_latest_article_title) }} />
@@ -289,7 +252,7 @@ function CollectionCard({ collection, onClick }: { collection: PlazaCollectionFe
           className={styles.postAuthor}
         />
         <span>{collection.collection_article_count} 篇文章</span>
-        <span>更新于 {formatDate(collection.updated_at)}</span>
+        <span>更新于 <CommunityTime value={collection.updated_at}/></span>
       </div>
     </div>
   )

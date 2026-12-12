@@ -61,9 +61,9 @@ export async function removeForumVote(postId: string): Promise<void> {
   if (error) throw new Error('取消投票失败: ' + error.message)
 }
 
-export async function getUserForumVote(postId: string): Promise<string | null> {
+export async function getUserForumVote(postId: string, strict = false): Promise<string | null> {
   const { data, error } = await supabase.rpc('get_user_forum_vote', { p_post_id: postId })
-  if (error) return null
+  if (error) { if (strict) throw new Error(error.message); return null }
   return data as string | null
 }
 

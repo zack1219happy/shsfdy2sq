@@ -34,7 +34,7 @@ export function useMentionHydration(
     return createPortal(
       <>
         <span aria-hidden="true">@</span>
-        <UserName username={id} userId={id} />
+        <UserName username={id} userId={id} link={!node.closest('a')} />
       </>,
       node,
       `${contentKey}-${index}-${id}`,

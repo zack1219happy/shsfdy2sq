@@ -3,7 +3,7 @@
 import FaIcon from '@/components/FaIcon'
 import { UserName } from '@/components/UserName'
 import { BASE_PATH } from '@/lib/constants'
-import { formatDateShort } from '@/lib/forum'
+import { formatDateShort } from '@/lib/datetime'
 import { canViewPrivacy } from './types'
 import type { FollowUser, ForumPostItem, PlazaArticleItem, PrivacyLevel } from './types'
 import { PrivacyToggle } from './StatsStrip'

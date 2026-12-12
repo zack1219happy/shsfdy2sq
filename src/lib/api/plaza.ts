@@ -1,5 +1,7 @@
 'use client'
 
+import { invalidateListView } from '../list-view'
+
 import { supabase } from '../supabase'
 import type {
   PlazaArticleDetail,
@@ -284,6 +286,7 @@ export async function createPlazaArticle(
     p_has_js: hasJs ?? false,
   })
   if (error) throw new Error('发布文章失败: ' + error.message)
+  invalidateListView('plaza')
   return data as string
 }
 
@@ -304,11 +307,13 @@ export async function updatePlazaArticle(
     p_has_js: hasJs ?? false,
   })
   if (error) throw new Error('编辑失败: ' + error.message)
+  invalidateListView('plaza')
 }
 
 export async function deletePlazaArticle(id: string): Promise<void> {
   const { error } = await supabase.rpc('delete_plaza_article', { p_article_id: id })
   if (error) throw new Error('删除失败: ' + error.message)
+  invalidateListView('plaza')
 }
 
 export async function votePlazaArticle(articleId: string, voteType: 'up' | 'down'): Promise<void> {
@@ -317,16 +322,18 @@ export async function votePlazaArticle(articleId: string, voteType: 'up' | 'down
     p_vote_type: voteType,
   })
   if (error) throw new Error('投票失败: ' + error.message)
+  invalidateListView('plaza')
 }
 
 export async function removePlazaVote(articleId: string): Promise<void> {
   const { error } = await supabase.rpc('remove_plaza_vote', { p_article_id: articleId })
   if (error) throw new Error('取消投票失败: ' + error.message)
+  invalidateListView('plaza')
 }
 
-export async function getUserPlazaVote(articleId: string): Promise<string | null> {
+export async function getUserPlazaVote(articleId: string, strict = false): Promise<string | null> {
   const { data, error } = await supabase.rpc('get_user_plaza_vote', { p_article_id: articleId })
-  if (error) return null
+  if (error) { if (strict) throw new Error(error.message); return null }
   return data as string | null
 }
 

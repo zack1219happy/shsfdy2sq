@@ -60,7 +60,9 @@ test('Chromium：未登录离线展示，重定向、版本分页、比较、最
  await page.locator('aside').getByRole('link',{name:'最近更改',exact:true}).click()
  await page.getByRole('heading',{name:'最近更改',exact:true}).waitFor(wait)
  await page.getByRole('button',{name:'加载更多',exact:true}).click(wait)
- await page.getByText('已显示全部更改',{exact:true}).waitFor(wait)
+ await page.getByRole('button',{name:'加载更多',exact:true}).waitFor({state:'hidden',...wait})
+ await page.getByText('已加载 34 条',{exact:true}).waitFor(wait)
+ assert.equal(await page.getByText('已显示全部更改',{exact:true}).count(),0)
  await page.getByLabel('类型').selectOption('rollback')
  await page.getByText('暂无新的正式更改',{exact:true}).waitFor(wait)
  await ctx.close()
@@ -73,7 +75,9 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
   localStorage.setItem('wiki_session',JSON.stringify({userId:uid,username:user.username,studentId:'mock',name:user.name,role:user.role,loginTime:new Date().toISOString()}))
   localStorage.setItem('sb-iiiyoafpzfqxpaqheojg-auth-token',JSON.stringify({access_token:jwt,refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,token_type:'bearer',user:{id:uid,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:new Date().toISOString()}}))
  },{uid,user,jwt})
- const writes=[];let mode='none',reviewed=false
+ const writes=[];let mode='none',reviewed=false,allGate=null,releaseAll=null
+ const newRequestId='00000000-0000-4000-8000-000000000004'
+ const newRequest={id:newRequestId,slug:'new-review-fixture',title:'待审新建 Wiki',content:'新建待审正文',frontmatter:{},author_id:uid,author_username:user.username,author_name:user.name,status:'pending',created_at:'2026-12-12T12:00:00Z'}
  const detail={id:requestId,slug,page_title:wiki.title,title:versions.find(v=>v.revision===1).title,content:versions.find(v=>v.revision===1).content,frontmatter:versions.find(v=>v.revision===1).frontmatter,author_id:uid,author_username:user.username,author_name:user.name,status:'pending',base_revision:35,current_revision:35,current_title:wiki.title,current_content:wiki.content,current_frontmatter:wiki.frontmatter,created_at:now,is_conflict:false,restore_version:1,change_reason:'恢复原始记录'}
  await ctx.route('**/*',async r=>{
   const url=new URL(r.request().url())
@@ -95,9 +99,11 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
    case 'get_wiki_versions':data=versions.filter(v=>p.p_before==null||v.revision<p.p_before).slice(0,p.p_limit||30);break
    case 'get_wiki_version':if(p.p_revision===34)await new Promise(resolve=>setTimeout(resolve,450));data=versions.filter(v=>v.revision===p.p_revision);break
    case 'get_wiki_subscriptions':data=mode==='none'?[]:[{page_id:pageId,slug,title:wiki.title,mode}];break
-   case 'set_wiki_subscription':mode=p.p_mode;writes.push([rpc,p]);data=mode;break
+   case 'set_wiki_subscription':if(p.p_mode==='all'&&allGate)await allGate;mode=p.p_mode;writes.push([rpc,p]);data=mode;break
    case 'submit_wiki_revision':case 'submit_wiki_rollback':case 'submit_wiki_page_request':writes.push([rpc,p]);data=requestId;break
    case 'get_pending_revisions':data=reviewed?[]:[detail];break
+   case 'get_pending_page_requests':data=[newRequest];break
+   case 'get_page_request_detail':data=p.p_request_id===newRequestId?[newRequest]:[];break
    case 'get_revision_detail_v2':data=reviewed?[]:[detail];break
    case 'approve_wiki_revision':writes.push([rpc,p]);reviewed=true;data=true;break
    case 'get_unread_notification_count':data=0;break
@@ -213,11 +219,47 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
  await page.getByRole('button',{name:'提交回退申请',exact:true}).click(wait)
  await page.waitForFunction(()=>document.body.innerText.includes('已提交回退申请'))
  assert.deepEqual(writes.find(([n])=>n==='submit_wiki_rollback')[1],{p_slug:slug,p_revision:1,p_reason:'恢复原始记录',p_direct:false})
- await page.goto(base+'/admin/revisions/?id='+requestId)
+ await page.goto(base+'/wiki/subscriptions/')
+ await page.locator('main').getByRole('link',{name:/测试 Wiki/}).waitFor(wait)
+ assert.equal(await page.getByText('已显示全部订阅',{exact:true}).count(),0)
+ allGate=new Promise(r=>{releaseAll=r})
+ const listWatch=page.locator('main').getByLabel('Wiki 页面订阅')
+ await listWatch.click();await page.getByRole('button',{name:'全部更新',exact:true}).click()
+ assert.equal(await listWatch.getAttribute('data-mode'),'all')
+ // Switch to a different mounted component before the slow "all" request returns.
+ await page.locator('main').getByRole('link',{name:/测试 Wiki/}).click()
+ await page.waitForURL(/\/wiki\/page\//,wait)
+ const pageWatch=page.getByLabel('Wiki 页面订阅')
+ await pageWatch.waitFor(wait)
+ await pageWatch.click();await page.getByRole('button',{name:'重要更新',exact:true}).click()
+ assert.equal(await pageWatch.getAttribute('data-mode'),'important')
+ assert.equal(mode,'important','first network write is still blocked')
+ releaseAll()
+ await page.waitForTimeout(350)
+ assert.equal(mode,'important')
+ assert.deepEqual(writes.filter(([n])=>n==='set_wiki_subscription').slice(-2).map(([,p])=>p.p_mode),['all','important'])
+
+ await page.goto(base+'/admin/revisions/')
+ await page.getByRole('link',{name:newRequest.title,exact:true}).waitFor(wait)
+ await page.locator('main').getByRole('link',{name:wiki.title,exact:true}).waitFor(wait)
+ const listTitles=await page.locator('main ol li').allTextContents()
+ assert.equal(listTitles.length,2)
+ assert.match(listTitles[0],/待审新建 Wiki/)
+ assert.match(listTitles[1],/测试 Wiki/)
+ assert.equal(await page.getByText('编辑审核',{exact:true}).count(),0)
+ await page.getByLabel('类型').selectOption('edit')
+ await page.getByRole('link',{name:newRequest.title,exact:true}).waitFor({state:'hidden',...wait})
+ await page.getByLabel('类型').selectOption('')
+ await page.getByRole('link',{name:newRequest.title,exact:true}).click(wait)
+ await page.getByRole('heading',{name:'审核新建页面：'+newRequest.title,exact:true}).waitFor(wait)
+ await page.getByTitle('返回列表',{exact:true}).click()
+ await page.locator('main').getByRole('link',{name:wiki.title,exact:true}).click(wait)
  await page.getByText('回退申请：',{exact:true}).waitFor(wait)
  assert.equal(await page.locator('.cm-content').count(),0)
  await page.getByRole('button',{name:'批准',exact:true}).click(wait)
  await page.waitForURL(/\/admin\/revisions\/?$/,wait)
+ await page.getByRole('link',{name:newRequest.title,exact:true}).waitFor(wait)
+ await page.locator('main').getByRole('link',{name:wiki.title,exact:true}).waitFor({state:'hidden',...wait})
  const approval=writes.find(([n])=>n==='approve_wiki_revision')[1]
  assert.equal(approval.p_content,null);assert.equal(approval.p_frontmatter,null)
  await ctx.close()

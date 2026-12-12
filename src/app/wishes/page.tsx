@@ -1,12 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import RememberScroll from '@/components/RememberScroll'
+import { getSession } from '@/lib/auth'
 import { fetchAllWishes } from '@/lib/api/wishes'
 import type { WishItem } from '@/types/wishes'
 import { WISH_STATUS_MAP, WISH_TIER_MAP, WISH_TIER_OPTIONS } from '@/types/wishes'
+import { CardLink } from '@/components/CardLink'
 import { UserName } from '@/components/UserName'
 import { stripMarkdown } from '@/lib/markdown'
 import wishStyles from '@/styles/wishes.module.css'
@@ -16,24 +18,25 @@ import wishStyles from '@/styles/wishes.module.css'
    ============================================================== */
 
 export default function WishesListPage() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const [wishes, setWishes] = useState<WishItem[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ tier: string; message: string } | null>(null)
+  const [retry, setRetry] = useState(0)
   // 记录最后一次完成加载对应的筛选值，用于推导 loading，避免在 effect 中同步 setState
   const [loadedTier, setLoadedTier] = useState<string | null>(null)
 
   const tierFilter = searchParams.get('tier') || null
   const loading = loadedTier !== (tierFilter ?? '')
+  const error = failure?.tier === (tierFilter ?? '') ? failure.message : null
 
   useEffect(() => {
     let cancelled = false
     fetchAllWishes(tierFilter || undefined)
-      .then((data) => { if (!cancelled) setWishes(data) })
-      .catch((e: Error) => { if (!cancelled) setError(e.message) })
+      .then((data) => { if (!cancelled) { setWishes(data); setFailure(null) } })
+      .catch((e: Error) => { if (!cancelled) setFailure({ tier: tierFilter ?? '', message: e.message }) })
       .finally(() => { if (!cancelled) setLoadedTier(tierFilter ?? '') })
     return () => { cancelled = true }
-  }, [tierFilter])
+  }, [tierFilter, retry])
 
   const headerTitle = useMemo(() => {
     if (tierFilter) {
@@ -43,13 +46,9 @@ export default function WishesListPage() {
     return '所有需求'
   }, [tierFilter])
 
-  const goToWish = useCallback((id: string) => {
-    router.push('/wishes/post?id=' + encodeURIComponent(id))
-  }, [router])
-
   return (
     <div className={wishStyles.page}>
-      <RememberScroll pageKey={`wishes:${tierFilter ?? ''}`} ready={!loading} />
+      <RememberScroll pageKey={`wishes:${JSON.stringify([getSession()?.userId ?? '', tierFilter])}`} ready={!loading} />
       <div className={wishStyles.container}>
         <div className={wishStyles.header}>
           <h1>
@@ -61,7 +60,7 @@ export default function WishesListPage() {
         </div>
 
         {loading && <p className={wishStyles.loading}>加载中…</p>}
-        {error && <p className={wishStyles.error}>❌ {error}</p>}
+        {error && <p className={wishStyles.error} role="alert">{error} <button type="button" onClick={() => setRetry(v => v + 1)}>重试</button></p>}
         {!loading && !error && wishes.length === 0 && (
           <p className={wishStyles.empty}>暂无需求</p>
         )}
@@ -69,7 +68,7 @@ export default function WishesListPage() {
         {!loading && !error && wishes.length > 0 && (
           <div className={wishStyles.wishList}>
             {wishes.map((w) => (
-              <WishCard key={w.id} wish={w} onClick={() => goToWish(w.id)} />
+              <WishCard key={w.id} wish={w} />
             ))}
           </div>
         )}
@@ -82,7 +81,7 @@ export default function WishesListPage() {
    WishCard — 许愿卡片
    ============================================================== */
 
-function WishCard({ wish, onClick }: { wish: WishItem; onClick: () => void }) {
+function WishCard({ wish }: { wish: WishItem }) {
   const tierLabel = WISH_TIER_MAP[wish.estimated_tier] || wish.estimated_tier
   const statusLabel = WISH_STATUS_MAP[wish.status] || wish.status
 
@@ -96,10 +95,7 @@ function WishCard({ wish, onClick }: { wish: WishItem; onClick: () => void }) {
 
   return (
     <div
-      onClick={onClick}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => { if (e.key === 'Enter') onClick() }}
+      data-link-card=""
       style={{
         display: 'block',
         padding: '16px 20px',
@@ -126,7 +122,7 @@ function WishCard({ wish, onClick }: { wish: WishItem; onClick: () => void }) {
         <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: '1rem', color: 'var(--color-text)' }}>
-              #{String(wish.request_number).padStart(4, '0')}
+              <CardLink href={'/wishes/post?id='+encodeURIComponent(wish.id)}>#{String(wish.request_number).padStart(4, '0')}</CardLink>
             </strong>
             {wish.author_username && (
               <span style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', fontWeight: 500, minWidth: 0, maxWidth: '100%' }}>

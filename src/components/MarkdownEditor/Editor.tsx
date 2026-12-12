@@ -4,7 +4,7 @@
 
 'use client'
 
-import { useState, useCallback, useRef, useMemo, useEffect } from 'react'
+import { useState, useCallback, useRef, useMemo, useEffect, useImperativeHandle } from 'react'
 import { useCodeMirror, CodeMirror } from './useCodeMirror'
 import { usePreview } from './usePreview'
 import { useToolbar } from './useToolbar'
@@ -19,7 +19,8 @@ import { useEmojiContextMenu } from '@/lib/emoji/use-emoji-context-menu'
 import { getSession } from '@/lib/auth'
 import { isolateHistory } from '@codemirror/commands'
 import { Transaction } from '@codemirror/state'
-import { showWarningToast } from '@/lib/toast'
+import type { EditorView } from '@codemirror/view'
+import { showErrorToast, showInfoToast, showSuccessToast, showWarningToast } from '@/lib/toast'
 import { useEmojiLibrary } from '@/lib/emoji/use-emoji-context'
 import styles from '@/styles/markdown-editor.module.css'
 import type { EditorProps, MarkdownEditorConfig, ToggleState, DialogRequest } from './types'
@@ -33,6 +34,7 @@ export default function Editor({
   titleSlugMap,
   assetsMap,
   onSubmit,
+  submitRef,
   noSanitizePreview,
   previewClassName,
   contextUserId,
@@ -69,13 +71,29 @@ export default function Editor({
   const { dialog, openDialog, closeDialog } = useDialog()
   const dialogFnRef = useRef<((data: Record<string, string>) => string) | null>(null)
 
+  // Accept the actual document, not a potentially stale React value. Clear it
+  // in the same event as submission; @uiw defers external prop updates while typing.
+  const submitDocument = useCallback((view: EditorView) => {
+    if (view.composing) return
+    const text = view.state.doc.toString()
+    if (!text.trim() || !onSubmit) return
+    if (onSubmit(text) === true) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: '' },
+        selection: { anchor: 0 },
+        annotations: [Transaction.addToHistory.of(false), isolateHistory.of('full')],
+      })
+      view.focus()
+    }
+  }, [onSubmit])
+
   // 4. CodeMirror Hook
   const { viewRef, extensions, replaceSelection, scrollToLine, onCreateEditor } =
     useCodeMirror({
       completion: { disableEmoji: !editorUserId },
       value,
       onChange,
-      onSubmit,
+      onSubmit: onSubmit ? submitDocument : undefined,
       onEditorScroll:
         toggleState.scrollSyncEnabled && !toggleState.previewHidden
           ? (lineNumber: number) => {
@@ -94,6 +112,13 @@ export default function Editor({
             }
           : undefined,
     })
+
+  useImperativeHandle(submitRef, () => ({
+    submit: () => {
+      const view = viewRef.current?.view
+      if (view) submitDocument(view)
+    },
+  }), [submitDocument, viewRef])
 
   const handleOpenDialog = useCallback(
     (req: DialogRequest) => {
@@ -117,7 +142,7 @@ export default function Editor({
             selection: { anchor: from + result.length },
             scrollIntoView: true,
           })
-          view.focus()
+          requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
         }
       }
       closeDialog()
@@ -134,7 +159,7 @@ export default function Editor({
 
   // 5. Preview Hook
   const { previewRef, previewHtml } = usePreview({
-    content: value,
+    content: toggleState.previewHidden ? '' : value,
     onPreviewScroll: toggleState.scrollSyncEnabled
       ? (lineNumber: number) => {
           if (syncingRef.current) return
@@ -151,7 +176,7 @@ export default function Editor({
     contextUserId: editorUserId,
   })
   useCodeCopy(previewRef)
-  const emojiMenu = useEmojiContextMenu(previewRef)
+  useEmojiContextMenu(previewRef)
   const mentionPortals = useMentionHydration(previewRef, previewHtml)
 
   // 6. Toolbar
@@ -178,7 +203,7 @@ export default function Editor({
         showWarningToast('正文已变化，请重新格式化')
         return
       }
-      if(result.text===original && !result.ambiguous.length){showWarningToast('没有需要格式化的内容');view.focus();return}
+      if(result.text===original && !result.ambiguous.length){showInfoToast('没有需要格式化的内容');view.focus();return}
       openDialog({
         type:'component',title:'自动格式化',fn:()=> '',
         render:({onClose})=><FormatterPreview original={original} result={result} onCancel={onClose} onApply={()=>{
@@ -191,13 +216,42 @@ export default function Editor({
               annotations:[isolateHistory.of('full'),Transaction.userEvent.of('input.format')],
               scrollIntoView:true,
             })
-            showWarningToast('格式化完成，可使用 Ctrl+Z 撤销')
+            showSuccessToast('格式化完成')
           }
-          onClose();view.focus()
+          onClose();requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
         }}/>
       })
-    }catch{showWarningToast('格式化失败，原文未修改')}
+    }catch{showErrorToast('格式化失败，原文未修改')}
     finally{formatBusy.current=false}
+  },[viewRef,openDialog])
+  const openSandboxEditor = useCallback(async () => {
+    const view = viewRef.current?.view
+    if (!view) return
+    const original = view.state.doc.toString()
+    try {
+      const [{listSandboxSources,sandboxReplacement},{default:SandboxSourceEditor}] = await Promise.all([
+        import('@/lib/sandbox-source'),import('./SandboxSourceEditor'),
+      ])
+      if(viewRef.current?.view!==view || view.state.doc.toString()!==original) {
+        showWarningToast('正文已变化，请重新打开 Sandbox 编辑器')
+        return
+      }
+      const blocks=listSandboxSources(original)
+      if(!blocks.length){showWarningToast('没有找到完整的独立 Sandbox 代码块');return}
+      const cursor=view.state.selection.main.head
+      const initialIndex=Math.max(0,blocks.findIndex(block=>cursor>=block.from&&cursor<=block.to))
+      openDialog({
+        type:'component',title:'编辑 Sandbox 源码',fn:()=>'',size:'wide',
+        render:({onClose})=><SandboxSourceEditor blocks={blocks} initialIndex={initialIndex} onCancel={onClose} onApply={changes=>{
+          if(viewRef.current?.view!==view || view.state.doc.toString()!==original) {
+            showWarningToast('正文已变化，本次修改未应用，请先复制源码再重新打开')
+            return
+          }
+          if(changes.length)view.dispatch({changes:changes.map(({block,code})=>({from:block.from,to:block.to,insert:sandboxReplacement(block,code)})),selection:{anchor:changes[0].block.from},annotations:[isolateHistory.of('full'),Transaction.userEvent.of('input.sandbox')],scrollIntoView:true})
+          onClose();requestAnimationFrame(() => { if (view.dom.isConnected) view.focus() })
+        }}/>
+      })
+    } catch {showErrorToast('无法打开 Sandbox 编辑器，原文未修改')}
   },[viewRef,openDialog])
   const toolbarAction=useCallback((btn:import('./types').ToolbarBtn)=>{
     if(btn.name==='format')void openFormatter()
@@ -222,7 +276,7 @@ export default function Editor({
 
   return (
     <div className={containerClass} data-editor-fullscreen={toggleState.fullScreen ? "true" : undefined}>
-      <Toolbar onAction={toolbarAction} toggleState={toggleState} />
+      <Toolbar onAction={toolbarAction} toggleState={toggleState} onEditSandbox={noSanitizePreview || /(?:`{3,}|~{3,})[ \t]*sandbox\b/i.test(value) ? openSandboxEditor : undefined} />
 
       <div className={styles.ground}>
         {/* 编辑区 */}
@@ -285,7 +339,7 @@ export default function Editor({
           onClose={closeDialog}
         />
       )}
-      {emojiMenu}
+
       {mentionPortals}
     </div>
   )

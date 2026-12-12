@@ -1,3 +1,4 @@
+import { COMMUNITY_REALTIME_TIMEOUT_MS } from './network-policy'
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL } from './constants'
 import { offlineFetch, offlineBridge, isOfflineConnection } from './offline'
@@ -20,6 +21,7 @@ if (typeof window !== 'undefined') {
 }
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   global: { fetch: sharedReads.fetch },
+  realtime: { timeout: COMMUNITY_REALTIME_TIMEOUT_MS },
   auth: { storageKey: `${AUTH_STORAGE_PREFIX}-auth-token` },
 })
 

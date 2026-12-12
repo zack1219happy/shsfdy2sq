@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const compile = file => ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/'+file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const source=compile('offline.ts');
+const networkPolicy={}; vm.runInNewContext(compile('network-policy.ts'),{exports:networkPolicy});
 const resources={};
 const wikiFrontmatter={}; vm.runInNewContext(compile('wiki-frontmatter.ts'),{exports:wikiFrontmatter});
 const ghostUsers={}; vm.runInNewContext(compile('ghost-users.ts'),{exports:ghostUsers});
@@ -15,7 +16,7 @@ const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',usernam
 function start(online, network) {
   const exports={};
   const navigator={onLine:online};
-  vm.runInNewContext(source,{exports,require:name=>name==='./offline-resources'?resources:name==='./ghost-users'?ghostUsers:name==='./wiki-frontmatter'?wikiFrontmatter:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
+  vm.runInNewContext(source,{exports,require:name=>name==='./network-policy'?networkPolicy:name==='./offline-resources'?resources:name==='./ghost-users'?ghostUsers:name==='./wiki-frontmatter'?wikiFrontmatter:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
   return {exports,navigator};
 }
 function request(api,name,params={}) {return api.offlineFetch('https://example.test/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(params)})}

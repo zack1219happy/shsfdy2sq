@@ -6,15 +6,14 @@ import Link from 'next/link'
 import FaIcon from '@/components/FaIcon'
 import { faClockRotateLeft, faFilter, faArrowUpRightFromSquare, faLock } from '@fortawesome/free-solid-svg-icons'
 import { UserName } from '@/components/UserName'
-import { WikiActivityFooter, WikiActivityHeader, WikiActivityRefresh } from '@/components/WikiActivityPanel'
-import { fetchRecentChanges, wikiHistoryHref, VERSION_LABELS, type WikiVersionSummary } from '@/lib/wiki-collaboration'
+import { WikiActivityFooter, WikiActivityHeader, WikiActivityRefresh, WikiActivityGroups, WikiActivityEvent } from '@/components/WikiActivityPanel'
+import { fetchRecentChanges, wikiHistoryHref, type WikiVersionSummary } from '@/lib/wiki-collaboration'
 import { getSession } from '@/lib/auth'
 import { isOfflinePresentation } from '@/lib/offline'
 import styles from '@/styles/wiki-activity.module.css'
 
 const PAGE_SIZE = 30
-const kindIcons = { baseline: 'file-lines', create: 'plus', edit: 'pen', rollback: faClockRotateLeft } as const
-const dateLabel = (date: string) => new Date(date).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
+
 
 export default function Page() {
   return <Suspense fallback={<p className={styles.status}>加载中…</p>}><ChangesRoute /></Suspense>
@@ -68,14 +67,6 @@ function Changes({ author }: { author: string | null }) {
     return () => { active = false; tracker.id++; tracker.loading = false }
   }, [canRead, load])
 
-  const groups: { date: string; rows: WikiVersionSummary[] }[] = []
-  for (const row of rows) {
-    const date = dateLabel(row.published_at)
-    const last = groups.at(-1)
-    if (last?.date === date) last.rows.push(row)
-    else groups.push({ date, rows: [row] })
-  }
-
   return <main className={styles.page}>
     <WikiActivityHeader title={author ? 'Wiki 贡献记录' : '最近更改'} icon={faClockRotateLeft}
       description={author ? '查看该用户已经发布的 Wiki 编辑记录。' : '追踪 Wiki 的正式版本更新，了解页面如何变化。'}
@@ -89,23 +80,13 @@ function Changes({ author }: { author: string | null }) {
           }}><option value="">全部</option><option value="create">新建</option><option value="edit">修改</option><option value="rollback">回退</option></select>
         </label>
       </div>
-      <div className={styles.activityGroups}>
-        {groups.map((group, index) => <section className={styles.activityGroup} key={group.date + ':' + index}>
-          <h3 className={styles.dateHeading}><FaIcon name="calendar-days" /> {group.date}<span>{group.rows.length} 条</span></h3>
-          <ol className={styles.panel + ' ' + styles.activityList}>
-            {group.rows.map(row => <li className={styles.activityRow} key={row.page_id + ':' + row.revision}>
-              <span className={styles.eventIcon} data-kind={row.kind}><FaIcon name={kindIcons[row.kind]} /></span>
-              <div className={styles.eventMain}>
-                <div className={styles.eventTitle}><Link href={wikiHistoryHref(row.slug, row.revision)}>{row.title}</Link><span className={styles.kindLabel} data-kind={row.kind}>{VERSION_LABELS[row.kind]}</span><span className={styles.revision}>#{row.revision}</span></div>
-                {row.reason && <p className={styles.reason}>{row.reason}</p>}
-                <div className={styles.eventMeta}><time dateTime={row.published_at}>{new Date(row.published_at).toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit', hour12: false})}</time><span>{row.author_id ? <UserName userId={row.author_id} username={row.author_username ?? '用户'} /> : '系统'}</span>{row.reviewer_id && <span>审核 <UserName userId={row.reviewer_id} username={row.reviewer_username ?? '管理员'} /></span>}</div>
-              </div>
-              <Link className={styles.openPage} href={row.slug === 'home' ? '/wiki' : '/wiki/page?slug=' + encodeURIComponent(row.slug)} title="查看页面"><span>页面</span><FaIcon name={faArrowUpRightFromSquare} /></Link>
-            </li>)}
-          </ol>
-        </section>)}
-      </div>
-      <WikiActivityFooter busy={busy} error={error} more={more} count={rows.length} endText="已显示全部更改"
+      <WikiActivityGroups rows={rows} dateOf={row => row.published_at} keyOf={row => row.page_id + ':' + row.revision}
+        renderRow={row => <WikiActivityEvent kind={row.kind} title={row.title} href={wikiHistoryHref(row.slug, row.revision)}
+          date={row.published_at} reason={row.reason} detail={<span className={styles.revision}>#{row.revision}</span>}
+          meta={<><span>{row.author_id ? <UserName userId={row.author_id} username={row.author_username ?? '用户'} /> : '系统'}</span>{row.reviewer_id && <span>审核 <UserName userId={row.reviewer_id} username={row.reviewer_username ?? '管理员'} /></span>}</>}
+          action={<Link className={styles.openPage} href={row.slug === 'home' ? '/wiki' : '/wiki/page?slug=' + encodeURIComponent(row.slug)} title="查看页面"><span>页面</span><FaIcon name={faArrowUpRightFromSquare} /></Link>} />}
+      />
+      <WikiActivityFooter busy={busy} error={error} more={more} count={rows.length}
         empty={<><FaIcon name={faClockRotateLeft} /><strong>暂无新的正式更改</strong><p>{kind ? '试试切换到全部类型。' : '新的 Wiki 版本发布后会出现在这里。'}</p></>}
         onMore={() => startLoad(rows.at(-1) ?? null)} onRetry={() => startLoad(failedCursor)} />
     </>}

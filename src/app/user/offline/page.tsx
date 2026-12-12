@@ -1,4 +1,5 @@
 'use client'
+import { formatDateTime } from '@/lib/datetime'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { getOfflineState, hasCurrentSnapshot, subscribeOffline, loadOffline, offlineBridge, isOfflineConnection, isOfflinePresentation, setOfflineEnabled, syncOffline } from '@/lib/offline'
 import { formatBytes } from '@/lib/api/files'
@@ -37,7 +38,7 @@ export default function OfflinePage() {
   const resourcesUpgraded=hasCurrentSnapshot(snapshot)
   const status=!state.loaded?'读取本地数据':!state.enabled?'尚未启用':state.syncing?'正在同步':!snapshot?'等待首次同步':!resourcesUpgraded?'需要同步新版内容':missing?'部分资源待同步':'离线内容已就绪'
   const ready=state.enabled&&!!snapshot&&!state.syncing&&!missing&&resourcesUpgraded
-  const lastSync=snapshot?new Date(snapshot.syncedAt).toLocaleString('zh-CN',{hour12:false}):'尚未同步'
+  const lastSync=snapshot?formatDateTime(snapshot.syncedAt):'尚未同步'
   return <main className={styles.page}>
     <header className={styles.header}>
       <div><p className={styles.eyebrow}>用户 / 本地数据</p><h1>离线同步</h1><p className={styles.subtitle}>将社区带到没有网络的地方。</p></div>

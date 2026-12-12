@@ -198,43 +198,6 @@
 
 /* ---- 右键菜单 ---- */
 
-.contextMenu {
-  position: fixed;
-  z-index: 5000;
-  background: #fff;
-  border: 1px solid #d0d4da;
-  border-radius: var(--border-radius);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
-  padding: 4px 0;
-  min-width: 120px;
-}
-
-.contextMenuItem {
-  display: block;
-  width: 100%;
-  padding: 8px 16px;
-  border: none;
-  background: none;
-  cursor: pointer;
-  font-size: 0.82rem;
-  text-align: left;
-  color: #1a1a1a;
-  transition: background 0.1s;
-}
-
-.contextMenuItem:hover {
-  background: #f0f2f5;
-}
-
-.contextMenuDisabled {
-  color: #9ca3af;
-  cursor: not-allowed;
-}
-
-.contextMenuDisabled:hover {
-  background: none;
-}
-
 /* ---- 输入区域 ---- */
 
 .inputArea {
@@ -339,7 +302,7 @@
 /* Keep large messages scrollable inside their bubble, not the viewport. */
 .bubbleContent, .chatHeaderName, .inputArea { min-width: 0; max-width: 100%; }
 .chatHeaderName { overflow-wrap: anywhere; }
-.bubble :global(.katex-display), .bubble pre, .bubble table { max-width: 100%; overflow-x: auto; }
+.bubble pre, .bubble table { max-width: 100%; overflow-x: auto; }
 .bubble table { display: block; }
 .bubble img, .bubble video, .bubble iframe { max-width: 100%; }
 @media (max-width: 768px) {
@@ -350,3 +313,17 @@
   .sendBtn { position: static; padding: 6px 22px; }
   .chatHeader { min-width: 0; }
 }
+
+.deliveryAction {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+.deliveryAction:hover { text-decoration: underline; }
+
+.messageMenuTrigger { width: 24px; height: 16px; margin-left: 4px; opacity: 0; vertical-align: middle; }
+.message:hover .messageMenuTrigger,.message:focus-within .messageMenuTrigger { opacity: 1; }
+@media(pointer:coarse) { .messageMenuTrigger { opacity: 1; width: 30px; height: 30px; } }

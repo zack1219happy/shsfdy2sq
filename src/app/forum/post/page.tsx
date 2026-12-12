@@ -1,5 +1,6 @@
 'use client'
 
+import CommunityTime from '@/components/CommunityTime'
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -10,7 +11,9 @@ import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
 import { renderMarkdown } from '@/lib/markdown'
-import { getSession } from '@/lib/auth'
+import { getSession, getSessionIdentity } from '@/lib/auth'
+import { sharedIntentQueue } from '@/lib/intent-queue'
+import { showErrorToast, errorMessage } from '@/lib/toast'
 import { fetchForumPost, getUserForumVote, removeForumVote, updateForumPost, voteForumPost } from '@/lib/api/forum'
 import { markNotificationsReadForPage } from '@/lib/api/notifications'
 import { fetchAllUsers } from '@/lib/api/users'
@@ -21,7 +24,6 @@ import { PostDetailShell, VoteBar } from '@/components/PostDetail'
 import { useReturnToPrevious } from '@/components/NavigationHistory'
 import { useOptimisticVote } from '@/hooks/useOptimisticVote'
 import type { ForumPost, UserInfo } from '@/types/gist'
-import { formatDate } from '@/lib/forum'
 import { UserName } from '@/components/UserName'
 import { loadPinyinInitialsFromDB } from '@/lib/people'
 import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
@@ -34,6 +36,11 @@ const MarkdownEditor = dynamic(
 )
 
 export default function ForumPostPage() {
+    const target = useSearchParams().get('id') || ''
+    return <ForumPostPageInner key={target} />
+}
+
+function ForumPostPageInner() {
     const searchParams = useSearchParams()
     const goBack = useReturnToPrevious('/forum')
     const postId = searchParams.get('id') || ''
@@ -41,6 +48,7 @@ export default function ForumPostPage() {
     const [post, setPost] = useState<ForumPost | null>(null)
     const [loadedPostId, setLoadedPostId] = useState<string | null>(null)
     const [error, setError] = useState<string | null>(null)
+    const [editError, setEditError] = useState<string | null>(null)
     const loading = loadedPostId !== postId
     const [session, setSession] = useState<{ userId: string; username: string } | null>(null)
     const [myVote, setMyVote] = useState<'up' | 'down' | null>(null)
@@ -57,43 +65,49 @@ export default function ForumPostPage() {
     const [usersLoading, setUsersLoading] = useState(true)
     const [showVisibilityModal, setShowVisibilityModal] = useState(false)
 
+    const readPost = useCallback(async () => {
+        const owner=getSession()
+        const identity=getSessionIdentity(owner)
+        const queue=sharedIntentQueue<'up'|'down'|null>('forum-vote',owner?.userId,identity)
+        const [item,vote]=await queue.readConsistent(postId,()=>Promise.all([
+            fetchForumPost(postId),owner?getUserForumVote(postId):Promise.resolve(null),
+        ]),()=>getSessionIdentity()===identity)
+        if(getSessionIdentity()!==identity)throw new Error('会话已变更')
+        return {item,vote,owner}
+    },[postId])
+
     /** 全量加载（首次 / 出错时用） */
     const load = useCallback(() => {
         if (!postId) return
-        Promise.all([
-            fetchForumPost(postId),
-            getSession(),
-            getUserForumVote(postId).catch(() => null),
-        ])
-            .then(([p, s, v]) => {
-                setError(null)
-                if (!p) { setError('帖子不存在'); return }
-                setPost(p)
-                setSession(s)
-                setMyVote(v as "up" | "down" | null)
-                void markNotificationsReadForPage(`forum/${postId}`)
-                    .then(() => window.dispatchEvent(new CustomEvent('new-notification')))
-                    .catch(() => {})
-                fetchAllUsers().then(setAllUsers).catch(() => {}).finally(() => setUsersLoading(false))
-            })
-            .catch((e: unknown) => setError(e instanceof Error ? e.message : null))
-            .finally(() => setLoadedPostId(postId))
-    }, [postId])
+        let active=true
+        readPost().then(({item:p,vote:v,owner:s}) => {
+            if(!active)return
+            setError(null)
+            if (!p) { setError('帖子不存在'); return }
+            setPost(p)
+            setSession(s)
+            setMyVote(v as "up" | "down" | null)
+            void markNotificationsReadForPage(`forum/${postId}`)
+                .then(() => window.dispatchEvent(new CustomEvent('new-notification')))
+                .catch(() => {})
+            fetchAllUsers().then(rows=>{if(active)setAllUsers(rows)}).catch(() => {}).finally(() => {if(active)setUsersLoading(false)})
+        }).catch((e:unknown)=>{if(active)setError(e instanceof Error?e.message:'加载失败')})
+          .finally(()=>{if(active)setLoadedPostId(postId)})
+        return ()=>{active=false}
+    }, [postId,readPost])
 
-    /** 局部刷新：只重拉帖子 + 我的投票（投票后、编辑后），不触发 loading */
+    /** 局部刷新：读取与同一投票队列同步。 */
     const refreshPostOnly = useCallback(async () => {
         if (!postId) return
         try {
-            const [p, v] = await Promise.all([
-                fetchForumPost(postId),
-                getUserForumVote(postId).catch(() => null),
-            ])
+            const {item:p,vote:v}=await readPost()
             if (p) { setPost(p); setMyVote(v as "up" | "down" | null) }
-        } catch {}
-    }, [postId])
+        } catch(e) { showErrorToast(errorMessage(e,'刷新帖子失败')) }
+    }, [postId,readPost])
 
     // 赞/踩乐观更新
-    const { handleVote } = useOptimisticVote<ForumPost>({
+    const { handleVote, displayedVote, displayedCounts } = useOptimisticVote<ForumPost>({
+        scope: "forum-vote",
         item: post,
         setItem: setPost,
         myVote,
@@ -103,38 +117,19 @@ export default function ForumPostPage() {
         writeCounts: (p, c) => ({ ...p, upvotes: c.up, downvotes: c.down }),
         vote: voteForumPost,
         removeVote: removeForumVote,
-        refresh: refreshPostOnly,
+        readServer: async () => {
+            const [item, vote] = await Promise.all([fetchForumPost(postId), getUserForumVote(postId, true)])
+            return item ? { item, vote: vote as 'up' | 'down' | null } : null
+        },
     })
 
-    useEffect(() => { load() }, [load])
+    useEffect(() => load(), [load])
 
     // 客户端初始化：加载拼音首字母
     useEffect(() => { loadPinyinInitialsFromDB() }, [])
 
-    // 编辑模式草稿恢复
-    useEffect(() => {
-        if (!postId) return
-        void (async () => {
-            interface DraftData {
-                title: string
-                content: string
-                excludedUserIds: string[]
-                agentVisible?: boolean
-            }
-            const draft = loadDraft<DraftData>(`forum_edit_${postId}`)
-            if (draft && postId) {
-                // 有草稿时自动进入编辑模式
-                if (draft.title) setEditTitle(draft.title)
-                if (draft.content) setEditContent(draft.content)
-                if (draft.excludedUserIds) setEditExcludedIds(draft.excludedUserIds)
-                if ('agentVisible' in draft) setEditAgentVisible(draft.agentVisible ?? true)
-            }
-        })()
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在挂载时恢复一次草稿
-    }, [])
-
     // 编辑模式自动保存草稿
-    const editHasContent = editTitle.trim() !== '' || editContent.trim() !== ''
+    const editHasContent = !!post && (editTitle !== post.title || editContent !== post.content || JSON.stringify(editExcludedIds) !== JSON.stringify(post.excluded_visibility ?? []) || editAgentVisible !== (post.agent_visible ?? true))
     const { clearDraft: clearEditDraft } = useAutoSave({
         key: `forum_edit_${postId}`,
         data: { title: editTitle, content: editContent, excludedUserIds: editExcludedIds, agentVisible: editAgentVisible },
@@ -144,19 +139,21 @@ export default function ForumPostPage() {
 
     const startEdit = () => {
         if (!post) return
-        setEditTitle(post.title)
-        setEditContent(post.content)
-        setEditExcludedIds(post.excluded_visibility ?? [])
-        setEditAgentVisible(true)
+        const draft = loadDraft<{title:string;content:string;excludedUserIds:string[];agentVisible?:boolean}>(`forum_edit_${postId}`)
+        setEditTitle(draft?.title ?? post.title)
+        setEditContent(draft?.content ?? post.content)
+        setEditExcludedIds(draft?.excludedUserIds ?? post.excluded_visibility ?? [])
+        setEditAgentVisible(draft?.agentVisible ?? post.agent_visible ?? true)
+        setEditError(null)
         setEditing(true)
     }
 
     const cancelEdit = () => {
+        setEditError(null)
         setEditing(false)
         setEditTitle('')
         setEditContent('')
         setEditExcludedIds([])
-        clearEditDraft()
     }
 
     const titleError = textError(editTitle,100,'标题')
@@ -165,12 +162,13 @@ export default function ForumPostPage() {
         revealEditErrors()
         if (titleError || !editContent.trim()) return
         setSubmitting(true)
+        setEditError(null)
         try {
             await updateForumPost(post.id, editTitle.trim(), editContent.trim(), editExcludedIds, editAgentVisible)
             clearEditDraft()
             setEditing(false)
             refreshPostOnly()
-        } catch (e: unknown) { setError(e instanceof Error ? e.message : null) }
+        } catch (e: unknown) { setEditError(e instanceof Error ? e.message : '保存失败，请重试') }
         finally { setSubmitting(false) }
     }
 
@@ -206,22 +204,23 @@ export default function ForumPostPage() {
                     <button
                         className={pd.backBtnIcon}
                         onClick={editing ? cancelEdit : goBack}
-                        title={editing ? '取消编辑' : '返回'}
+                        title='返回'
                     >
                         <FaIcon name="chevron-left" />
                     </button>
                 </>}
                 meta={<>
                     <UserName username={post.author_username} userId={post.author_id} className={pd.detailAuthor} />
-                    <span>发布于 {formatDate(post.created_at)}</span>
+                    <span>发布于 <CommunityTime value={post.created_at}/></span>
                     {post.updated_at !== post.created_at && (
-                        <span>编辑于 {formatDate(post.updated_at)}</span>
+                        <span>编辑于 <CommunityTime value={post.updated_at}/></span>
                     )}
                     {editing && <span style={{ color: 'var(--color-primary)' }}>编辑中</span>}
                 </>}
             >
                 {editing ? (
                     <div className={styles.newPostForm}>
+                        {editError && <p role="alert" className={styles.error}>{editError}</p>}
                         <VisibilityBar
                             excludedUsers={editExcludedUsers}
                             onOpenModal={() => setShowVisibilityModal(true)}
@@ -236,7 +235,6 @@ export default function ForumPostPage() {
                         </div>
                         <FieldError error={editContent.trim() ? '' : '请输入正文'} visible={showContentError} />
                         <div className={styles.formActions}>
-                            <button className={`${styles.btn} ${styles.btnOutline}`} onClick={cancelEdit}>取消</button>
                             <button className={`${styles.btn} ${styles.btnPrimary}`} onClick={submitEdit} disabled={submitting}>
                                 {submitting ? '保存中&hellip;' : '保存'}
                             </button>
@@ -249,9 +247,9 @@ export default function ForumPostPage() {
                         </div>
 
                         <VoteBar
-                            up={post.upvotes ?? 0}
-                            down={post.downvotes ?? 0}
-                            myVote={myVote}
+                            up={displayedCounts.up}
+                            down={displayedCounts.down}
+                            myVote={displayedVote}
                             onVote={handleVote}
                         />
 

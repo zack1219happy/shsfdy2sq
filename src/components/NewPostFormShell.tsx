@@ -1,5 +1,6 @@
 'use client'
 
+import { formatDateTime } from '@/lib/datetime'
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -70,7 +71,7 @@ export default function NewPostFormShell({
         <div className={styles.page}>
             <div className={styles.header}>
                 <h2>{heading}</h2>
-                <button className={`${styles.btn} ${styles.btnOutline}`} onClick={() => router.push(backHref)}>
+                <button className={`${styles.btn} ${styles.btnOutline}`} disabled={submitting} onClick={() => router.push(backHref)}>
                     ← 返回
                 </button>
             </div>
@@ -101,7 +102,7 @@ export default function NewPostFormShell({
                     <div className={styles.dupWarning}>
                         <div className={styles.dupWarningContent}>
                             <p><strong>检测到重复内容</strong></p>
-                            <p>您已在 {new Date(dupWarning.created_at).toLocaleString('zh-CN')} 发过标题为「{dupWarning.existing_title}」的{noun}，内容相似。</p>
+                            <p>您已在 {formatDateTime(dupWarning.created_at)} 发过标题为「{dupWarning.existing_title}」的{noun}，内容相似。</p>
                             <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>确认再次发布吗？</p>
                             <div className={styles.dupWarningActions}>
                                 <button className={`${styles.btn} ${styles.btnOutline}`} onClick={onDismissDup}>

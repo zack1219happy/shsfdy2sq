@@ -1,5 +1,6 @@
 'use client'
 
+import { showErrorToast, showWarningToast } from '@/lib/toast'
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { getSession } from '@/lib/auth'
 import { drawFortune, loadFortuneDatesFromDB, todayStr } from '@/lib/fortune'
@@ -85,7 +86,7 @@ export default function FortuneCard() {
 
     const sess = getSession()
     if (!sess) {
-      alert('请先登录再抽卡')
+      showWarningToast('请先登录再抽卡')
       return
     }
 
@@ -98,7 +99,7 @@ export default function FortuneCard() {
         const r = await checkIn(sess.studentId)
         newStreak = r.streak
       } catch {
-        alert('打卡失败，请稍后重试')
+        showErrorToast('打卡失败，请稍后重试')
         return
       }
 

@@ -11,7 +11,7 @@ export default function RememberScroll({ pageKey, ready = true }: { pageKey: str
   const path = usePathname()
 
   useEffect(() => {
-    const expected = pageKey === 'home' ? '/' : `/${pageKey.split(':')[0]}`
+    const expected = pageKey.split(':')[0] === 'home' ? '/' : `/${pageKey.split(':')[0]}`
     if (!ready || (path.replace(/\/$/, '') || '/') !== expected) return
     const key = `scroll:${pageKey}`
     let target = 0
@@ -48,6 +48,9 @@ export default function RememberScroll({ pageKey, ready = true }: { pageKey: str
         hideTimer = setTimeout(() => setShowTop(false), 5500)
       }
     }
+    // A user click (including a navigation link) is an explicit interruption.
+    // Save the actual position even if the restoration settling window is active.
+    const onClick = (event: MouseEvent) => { if (event.isTrusted) cancel(); save() }
     const onScroll = () => {
       if (restoring) return
       const y = window.scrollY
@@ -70,7 +73,7 @@ export default function RememberScroll({ pageKey, ready = true }: { pageKey: str
     window.addEventListener('wheel', onWheel, { passive: true })
     window.addEventListener('touchstart', cancel, { passive: true })
     window.addEventListener('keydown', cancel)
-    window.addEventListener('click', save, true)
+    window.addEventListener('click', onClick, true)
     window.addEventListener('pagehide', save)
     restore()
     return () => {
@@ -82,7 +85,7 @@ export default function RememberScroll({ pageKey, ready = true }: { pageKey: str
       window.removeEventListener('wheel', onWheel)
       window.removeEventListener('touchstart', cancel)
       window.removeEventListener('keydown', cancel)
-      window.removeEventListener('click', save, true)
+      window.removeEventListener('click', onClick, true)
       window.removeEventListener('pagehide', save)
     }
   }, [pageKey, ready, path])

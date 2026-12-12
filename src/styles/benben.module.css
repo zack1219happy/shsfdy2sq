@@ -253,7 +253,7 @@
 .createLink { white-space: nowrap; font-size: .85rem; font-weight: 500; color: var(--color-primary); padding: 6px 4px; }
 .composeTrigger:hover { background: var(--color-hover-bg); }
 .section, .feed, .post, .body { min-width: 0; max-width: 100%; }
-.body :global(.katex-display), .body :global(pre) { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.body :global(pre) { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
 .body :global(img) { max-width: 100%; height: auto; }
 .readMore { color: var(--color-text-muted); white-space: nowrap; font-size: inherit; }
 .readMore:hover { color: var(--color-primary); }

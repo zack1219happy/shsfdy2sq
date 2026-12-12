@@ -16,6 +16,7 @@ import {
   faEye,
   faExpandArrowsAlt,
   faLock,
+  faUnlock,
   faChevronDown,
   faUpload,
   faWandMagicSparkles,
@@ -371,7 +372,7 @@ const fullScreenBtn: ToolbarBtn = {
 
 const scrollSyncBtn: ToolbarBtn = {
   name: 'scrollSync',
-  icon: faLock,
+  icon: s => s.scrollSyncEnabled ? faLock : faUnlock,
   title: (s) => (s.scrollSyncEnabled ? t('disableScrollSync') : t('enableScrollSync')),
   action: { type: 'legacy', event: 'scrollSync' },
 }

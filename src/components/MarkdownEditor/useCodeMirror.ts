@@ -4,7 +4,7 @@
 
 'use client'
 
-import { useRef, useMemo, useCallback, useEffect, useState } from 'react'
+import { useRef, useMemo, useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import CodeMirror, { type ReactCodeMirrorRef } from '@uiw/react-codemirror'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
@@ -31,7 +31,7 @@ interface UseCodeMirrorOptions {
   onChange?: (value: string) => void
   onEditorScroll?: (lineNumber: number) => void
   /** 按 Ctrl+Enter 时触发 */
-  onSubmit?: () => void
+  onSubmit?: (view: EditorView) => void
 }
 
 /**
@@ -92,19 +92,21 @@ export function useCodeMirror({
   const onSubmitRef = useRef(onSubmit)
 
   // 保持 ref 指向最新 onSubmit（keydown handler 读取时拿到当前值）
-  useEffect(() => {
+  useLayoutEffect(() => {
     onSubmitRef.current = onSubmit
   })
   useEffect(() => {
     if (!editorView || !onSubmit) return
     const handler = (e: KeyboardEvent) => {
-      if (!e.isComposing && !e.repeat && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if (!e.isComposing && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        // Intercept before CodeMirror's own keymap: a rejected submit must not edit the document.
         e.preventDefault()
-        onSubmitRef.current?.()
+        e.stopPropagation()
+        if (!e.repeat) onSubmitRef.current?.(editorView)
       }
     }
-    editorView.dom.addEventListener('keydown', handler)
-    return () => editorView.dom.removeEventListener('keydown', handler)
+    editorView.dom.addEventListener('keydown', handler, true)
+    return () => editorView.dom.removeEventListener('keydown', handler, true)
   }, [onSubmit, editorView])
 
   // markdown 语法扩展 + @ 提及 / 表情补全

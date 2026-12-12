@@ -1,5 +1,8 @@
 'use client'
 
+import { showErrorToast } from '@/lib/toast'
+import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
+
 import { integerError } from '@/lib/form-validation'
 
 import { useState, useCallback, useEffect } from 'react'
@@ -28,16 +31,17 @@ export default function WishingPoolPage() {
     const router = useRouter()
     const session = getSession()
 
+    const [savedDraft] = useState(() => loadDraft<{q1Idx:number|null;q2Idx:number|null;description:string;contactType:string;contactDetail:string;modelPref:string;extraMoney:string;budgetCap:string}>('wish_new',true))
     // —— 步骤 1：复杂度 ——
-    const [q1Idx, setQ1Idx] = useState<number | null>(null)
-    const [q2Idx, setQ2Idx] = useState<number | null>(null)
+    const [q1Idx, setQ1Idx] = useState<number | null>(savedDraft?.q1Idx ?? null)
+    const [q2Idx, setQ2Idx] = useState<number | null>(savedDraft?.q2Idx ?? null)
     // —— 步骤 2：表单 ——
-    const [description, setDescription] = useState('')
-    const [contactType, setContactType] = useState(session ? 'dm' : 'wechat')
-    const [contactDetail, setContactDetail] = useState('')
-    const [modelPref, setModelPref] = useState('luna')
-    const [extraMoney, setExtraMoney] = useState('')
-    const [budgetCap, setBudgetCap] = useState('')
+    const [description, setDescription] = useState(savedDraft?.description ?? (''))
+    const [contactType, setContactType] = useState(savedDraft?.contactType ?? (session ? 'dm' : 'wechat'))
+    const [contactDetail, setContactDetail] = useState(savedDraft?.contactDetail ?? (''))
+    const [modelPref, setModelPref] = useState(savedDraft?.modelPref ?? ('luna'))
+    const [extraMoney, setExtraMoney] = useState(savedDraft?.extraMoney ?? (''))
+    const [budgetCap, setBudgetCap] = useState(savedDraft?.budgetCap ?? (''))
     // —— 流程状态 ——
     const [submitted, setSubmitted] = useState(false)
     const [requestNumber, setRequestNumber] = useState<number | null>(null)
@@ -51,10 +55,15 @@ export default function WishingPoolPage() {
     // —— 支付 tab ——
     const [paymentTab, setPaymentTab] = useState<'wechat' | 'points'>('wechat')
 
+    const { clearDraft } = useAutoSave({key:'wish_new',privateDraft:true,
+        data:{q1Idx,q2Idx,description,contactType,contactDetail,modelPref,extraMoney,budgetCap},
+        enabled:q1Idx!==null || q2Idx!==null || !!(description || contactDetail || extraMoney || budgetCap) || modelPref!=='luna' || contactType!==(session?'dm':'wechat'),
+        active:!!session && !submitted})
+
     // 加载用户积分
     useEffect(() => {
         if (session) {
-            fetchMyPoints().then(setMyPoints).catch(() => {})
+            fetchMyPoints().then(setMyPoints).catch(() => showErrorToast('获取积分失败，请刷新页面'))
         }
     }, [session])
 
@@ -90,13 +99,14 @@ export default function WishingPoolPage() {
             if (rpcError) throw new Error(rpcError.message)
             setRequestNumber(data.request_number)
             setWishId(data.id)
+            clearDraft()
             setSubmitted(true)
         } catch (e: unknown) {
             setError((e as { message?: string } | null)?.message || '提交失败，请稍后再试')
         } finally {
             setSubmitting(false)
         }
-    }, [description, submitting, contactType, contactDetail, modelPref, extraMoney, budgetCap, estimate, session])
+    }, [description, submitting, contactType, contactDetail, modelPref, extraMoney, budgetCap, estimate, session, clearDraft])
 
     // ── 积分支付 ──
     const pointsNeeded = serviceFeeToPoints(estimate.serviceFee)

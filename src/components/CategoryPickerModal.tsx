@@ -1,5 +1,7 @@
 'use client'
 
+import Modal from '@/components/Modal'
+import modalStyles from '@/styles/modal.module.css'
 import { useCallback, useMemo, useState } from 'react'
 import FaIcon from '@/components/FaIcon'
 import type { PlazaCategory, PlazaCategoryTreeNode } from '@/types/plaza'
@@ -132,22 +134,25 @@ export default function CategoryPickerModal({
   )
 
   return (
-    <div className={styles.catPickerOverlay} onClick={onClose}>
-      <div className={styles.catPickerModal} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.catPickerHeader}>
-          <h3>选择分类</h3>
-          <button type="button" className={styles.catPickerClose} onClick={onClose}>
-            ✕
+    <Modal title="选择分类" onClose={onClose} size="normal" bareBody initialFocus="input" footer={<>
+          <span className={styles.visibilityModalHint} style={{ flex: 1, minWidth: 0 }}>
+            {localSelected ? `已选: ${localSelected}` : '请选择一个分类'}
+          </span>
+          <button
+            type="button"
+            className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnConfirm}`}
+            onClick={handleConfirm}
+            disabled={!localSelected}
+          >
+            确定
           </button>
-        </div>
-
+        </>}>
         <div className={styles.catPickerSearch}>
           <input
             type="text"
             placeholder="搜索分类…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            autoFocus
           />
         </div>
 
@@ -170,22 +175,7 @@ export default function CategoryPickerModal({
           )}
         </div>
 
-        {/* footer */}
-        <div className={styles.visibilityModalFooter}>
-          <span className={styles.visibilityModalHint}>
-            {localSelected ? `已选: ${localSelected}` : '请选择一个分类'}
-          </span>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnPrimary}`}
-            onClick={handleConfirm}
-            disabled={!localSelected}
-          >
-            确定
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   )
 }
 

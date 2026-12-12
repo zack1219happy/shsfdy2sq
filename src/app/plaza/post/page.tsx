@@ -1,5 +1,7 @@
 'use client'
 
+import { plazaArticleHref, plazaCollectionHref } from '@/lib/plaza-routes'
+import CommunityTime from '@/components/CommunityTime'
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -11,10 +13,9 @@ import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
 import { renderMarkdown, createMarkdown, extractHeadingsFromHtml, type Heading } from '@/lib/markdown'
-import { getSession, type UserSession } from '@/lib/auth'
+import { getSession, getSessionIdentity, type UserSession } from '@/lib/auth'
 import { markNotificationsReadForPage } from '@/lib/api/notifications'
 import { awardPlazaArticlePoints, deletePlazaArticle, fetchPlazaArticle, fetchPlazaArticleNavigation, fetchPlazaCategories, getUserPlazaVote, removePlazaVote, tipPlazaArticle, updatePlazaArticle, votePlazaArticle } from '@/lib/api/plaza'
-import { formatDate } from '@/lib/forum'
 import { loadPinyinInitialsFromDB } from '@/lib/people'
 import TableOfContents from '@/components/TableOfContents'
 import CommentSection from '@/components/CommentSection'
@@ -25,9 +26,10 @@ import ToggleField from '@/components/ToggleField'
 import type { PlazaArticleDetail, PlazaArticleNavigation, PlazaCategory } from '@/types/plaza'
 import { getCategoryPathById } from '@/types/plaza'
 import { UserName } from '@/components/UserName'
-import { showWarningToast } from '@/lib/toast'
+import { confirmAction, errorMessage, showErrorToast } from '@/lib/toast'
 import JSSafetyDialog from '@/components/JSSafetyDialog'
 import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
+import { sharedIntentQueue } from '@/lib/intent-queue'
 import { useOptimisticVote } from '@/hooks/useOptimisticVote'
 import styles from '@/styles/forum.module.css'
 import pd from '@/styles/post-detail.module.css'
@@ -48,6 +50,11 @@ const MarkdownEditor = dynamic(
 const TIP_PRESETS = [1, 2, 5, 10]
 
 export default function PlazaArticlePage() {
+    const target = useSearchParams().get('slug') || ''
+    return <PlazaArticlePageInner key={target} />
+}
+
+function PlazaArticlePageInner() {
     const router = useRouter()
     const searchParams = useSearchParams()
     const slug = searchParams.get('slug') || ''
@@ -74,7 +81,8 @@ export default function PlazaArticlePage() {
     // JS 模式：null=待决定，'safe'=安全模式，'js'=原文模式
     const [jsMode, setJsMode] = useState<'safe' | 'js' | null>(null)
     const [showDialog, setShowDialog] = useState(false)
-    const [hasJs, setHasJs] = useState(false)
+    const articleId = article?.id
+    const hasJs = article?.has_js === true
     // 弹窗开关
     const [showAwardModal, setShowAwardModal] = useState(false)
     const [showTipModal, setShowTipModal] = useState(false)
@@ -95,11 +103,16 @@ export default function PlazaArticlePage() {
         let active = true
         ;(async () => {
             try {
-                const [a, s] = await Promise.all([
-                    fetchPlazaArticle(slug),
-                    getSession(),
-                ])
-                if (!active) return
+                const s=getSession()
+                const identity=getSessionIdentity(s)
+                const queue=sharedIntentQueue<'up'|'down'|null>('plaza-vote',s?.userId,identity)
+                const [a,vote]=await queue.readConsistent(slug,async()=>{
+                    const item=await fetchPlazaArticle(slug)
+                    const v=item&&s?await getUserPlazaVote(item.id):null
+                    return [item,v] as const
+                },()=>active&&getSessionIdentity()===identity)
+                if (!active || getSessionIdentity()!==identity) return
+                setMyVote(vote as 'up' | 'down' | null)
                 setArticle(a)
                 setSession(s)
                 // 加载成功后拉用户投票状态
@@ -108,7 +121,6 @@ export default function PlazaArticlePage() {
                     void markNotificationsReadForPage(`plaza/${slug}`)
                         .then(() => window.dispatchEvent(new CustomEvent('new-notification')))
                         .catch(() => {})
-                    getUserPlazaVote(a.id).then((v) => setMyVote(v as "up" | "down" | null)).catch(() => {})
                 }
             } catch (e: unknown) {
                 if (active) setError(e instanceof Error ? e.message : null)
@@ -119,17 +131,10 @@ export default function PlazaArticlePage() {
         return () => { active = false }
     }, [slug])
 
-    /** 局部刷新文章（更新 comment_count 等） */
-    const refreshArticle = useCallback(async () => {
-        if (!slug) return
-        try {
-            const a = await fetchPlazaArticle(slug)
-            setArticle(a)
-        } catch {}
-    }, [slug])
-
     // 赞/踩乐观更新
-    const { handleVote } = useOptimisticVote<PlazaArticleDetail>({
+    const { handleVote, displayedVote, displayedCounts } = useOptimisticVote<PlazaArticleDetail>({
+        scope: "plaza-vote",
+        queueKey: slug,
         item: article,
         setItem: setArticle,
         myVote,
@@ -139,7 +144,12 @@ export default function PlazaArticlePage() {
         writeCounts: (a, c) => ({ ...a, like_count: c.up, downvote_count: c.down }),
         vote: votePlazaArticle,
         removeVote: removePlazaVote,
-        refresh: refreshArticle,
+        readServer: async () => {
+            const item = await fetchPlazaArticle(slug)
+            if (!item) return null
+            const vote = await getUserPlazaVote(item.id, true)
+            return { item, vote: vote as 'up' | 'down' | null }
+        },
     })
 
     useEffect(() => {
@@ -163,60 +173,35 @@ export default function PlazaArticlePage() {
     }, [])
 
     useEffect(() => {
-        if (!article) return
-        void (async () => {
-            const articleHasJs = article.has_js === true
-            setHasJs(articleHasJs)
-
-            if (!articleHasJs) {
+        if (!articleId) return
+        // Synchronize with the stored preference only when the article's JS
+        // capability or editing mode changes, not when votes/counts change.
+        let active = true
+        void Promise.resolve().then(() => {
+            if (!active) return
+            if (!hasJs || editing) {
                 setJsMode('safe')
+                setShowDialog(false)
                 return
             }
 
-            if (editing) {
-                // 编辑模式不需要弹窗
-                setJsMode('safe')
-                return
-            }
-
-            // JS 页面：检查 localStorage 是否有偏好
             try {
                 const stored = localStorage.getItem(`plaza_js_dismiss_${slug}`)
                 if (stored === 'safe' || stored === 'js') {
                     setJsMode(stored)
+                    setShowDialog(false)
                     return
                 }
             } catch { /* 忽略 */ }
 
-            // 无存储偏好 → 显示弹窗
             setJsMode('safe')
             setShowDialog(true)
-        })()
-    }, [article?.id, article?.has_js, slug, editing])
-
-    // ── 编辑草稿恢复 ──
-    useEffect(() => {
-        if (!slug) return
-        void (async () => {
-            interface DraftData {
-                title: string
-                content: string
-                isPublic: boolean
-                hasJs: boolean
-            }
-            const draft = loadDraft<DraftData>(`plaza_edit_${slug}`)
-            if (draft) {
-                if (draft.title) setEditTitle(draft.title)
-                if (draft.content) setEditContent(draft.content)
-                if (draft.isPublic !== undefined) setEditIsPublic(draft.isPublic)
-                if (draft.hasJs !== undefined) setEditHasJs(draft.hasJs)
-            }
-        })()
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在挂载时恢复一次草稿
-    }, [])
+        })
+        return () => { active = false }
+    }, [articleId, hasJs, slug, editing])
 
     // 编辑模式自动保存草稿
-    const editHasContent = editTitle.trim() !== '' || editContent.trim() !== ''
+    const editHasContent = !!article && (editTitle !== article.title || editContent !== article.content || editIsPublic !== article.is_public || editHasJs !== (article.has_js === true))
     const { clearDraft: clearEditDraft } = useAutoSave({
         key: `plaza_edit_${slug}`,
         data: { title: editTitle, content: editContent, isPublic: editIsPublic, hasJs: editHasJs },
@@ -229,10 +214,11 @@ export default function PlazaArticlePage() {
 
     const startEdit = () => {
         if (!article) return
-        setEditTitle(article.title)
-        setEditContent(article.content)
-        setEditIsPublic(article.is_public)
-        setEditHasJs(article.has_js === true)
+        const draft = loadDraft<{title:string;content:string;isPublic:boolean;hasJs:boolean}>(`plaza_edit_${slug}`)
+        setEditTitle(draft?.title ?? article.title)
+        setEditContent(draft?.content ?? article.content)
+        setEditIsPublic(draft?.isPublic ?? article.is_public)
+        setEditHasJs(draft?.hasJs ?? (article.has_js === true))
         setEditing(true)
     }
 
@@ -242,7 +228,6 @@ export default function PlazaArticlePage() {
         setEditContent('')
         setEditIsPublic(true)
         setEditHasJs(false)
-        clearEditDraft()
     }
 
     const titleError = textError(editTitle,100,'标题')
@@ -268,31 +253,26 @@ export default function PlazaArticlePage() {
                     : null,
             )
         } catch (e: unknown) {
-            showWarningToast(e instanceof Error && e.message ? e.message : '编辑失败')
+            showErrorToast(errorMessage(e, '编辑失败'))
         } finally {
             setSubmitting(false)
         }
     }
 
     const handleDelete = async () => {
-        if (!window.confirm('确定要删除这篇文章吗？此操作不可撤销。')) return
+        if (!await confirmAction({ title: '删除文章？', message: '此操作不可撤销。', confirmLabel: '删除', destructive: true })) return
         try {
             await deletePlazaArticle(article!.id)
             router.push('/plaza')
         } catch (e: unknown) {
-            showWarningToast(e instanceof Error && e.message ? e.message : '删除失败')
+            showErrorToast(errorMessage(e, '删除失败'))
         }
     }
 
     const collectionHref = useMemo(() => {
         const authorId = collectionAuthorId || navigation?.collection_author_id || ''
         const prefix = collectionPrefix || navigation?.collection_prefix || ''
-        if (!authorId || !prefix) return '/plaza'
-        const params = new URLSearchParams({
-            author_id: authorId,
-            prefix,
-        })
-        return '/plaza/collection?' + params.toString()
+        return plazaCollectionHref(authorId,prefix)
     }, [collectionAuthorId, collectionPrefix, navigation])
 
     const hasCollectionContext = fromCollection || navigation !== null
@@ -300,13 +280,7 @@ export default function PlazaArticlePage() {
 
     const goToNeighbor = useCallback((neighborSlug: string) => {
         if (!navigation) return
-        const params = new URLSearchParams({
-            slug: neighborSlug,
-            from: 'collection',
-            collection_author_id: navigation.collection_author_id,
-            collection_prefix: navigation.collection_prefix,
-        })
-        router.push('/plaza/post?' + params.toString())
+        router.push(plazaArticleHref(neighborSlug,{authorId:navigation.collection_author_id,prefix:navigation.collection_prefix}))
     }, [navigation, router])
 
     // 提取标题用于 TOC（必须在早期 return 之前，保证 hooks 数量一致）
@@ -393,16 +367,16 @@ export default function PlazaArticlePage() {
                         <button
                             className={pd.backBtnIcon}
                             onClick={editing ? cancelEdit : goBack}
-                            title={editing ? '取消编辑' : '返回'}
+                            title='返回'
                         >
                             <FaIcon name="chevron-left" />
                         </button>
                     </>}
                     meta={<>
                         <UserName username={article.author_username} userId={article.author_id} className={pd.detailAuthor} />
-                        <span>发布于 {formatDate(article.created_at)}</span>
+                        <span>发布于 <CommunityTime value={article.created_at}/></span>
                         {article.updated_at !== article.created_at && (
-                            <span>编辑于 {formatDate(article.updated_at)}</span>
+                            <span>编辑于 <CommunityTime value={article.updated_at}/></span>
                         )}
                         <span style={{ color: 'var(--color-text-light)' }}>
                             {categories.length > 0 && article.category_id
@@ -441,9 +415,6 @@ export default function PlazaArticlePage() {
                                 <MarkdownEditor value={editContent} onChange={setEditContent} className={styles.editorNoBorder} noSanitizePreview={editHasJs} />
                             </div>
                             <div className={styles.formActions}>
-                                <button className={`${styles.btn} ${styles.btnOutline}`} onClick={cancelEdit}>
-                                    取消
-                                </button>
                                 <button
                                     className={`${styles.btn} ${styles.btnPrimary}`}
                                     onClick={submitEdit}
@@ -486,9 +457,9 @@ export default function PlazaArticlePage() {
 
                             {/* 点赞栏 + 投币入口 */}
                             <VoteBar
-                                up={article.like_count ?? 0}
-                                down={article.downvote_count ?? 0}
-                                myVote={myVote}
+                                up={displayedCounts.up}
+                                down={displayedCounts.down}
+                                myVote={displayedVote}
                                 onVote={handleVote}
                             >
                                 {session && !editing && (

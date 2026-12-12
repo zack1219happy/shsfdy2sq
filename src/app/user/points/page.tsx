@@ -1,12 +1,12 @@
 'use client'
 
+import CommunityTime from '@/components/CommunityTime'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getSession } from '@/lib/auth'
 import { fetchPointsHistory, fetchTodayProgress } from '@/lib/api/points'
 import type { TodayProgress, PointsTransaction } from '@/types/gist'
 import { POINTS_REASON_LABEL } from '@/types/gist'
-import { formatDate } from '@/lib/forum'
 import FaIcon from '@/components/FaIcon'
 import styles from '@/styles/points.module.css'
 
@@ -184,7 +184,7 @@ export default function PointsPage() {
                   <span className={styles.historyReason}>
                     {POINTS_REASON_LABEL[item.reason] ?? item.reason}
                   </span>
-                  <span className={styles.historyDate}>{formatDate(item.created_at)}</span>
+                  <span className={styles.historyDate}><CommunityTime value={item.created_at}/></span>
                 </div>
                 <span className={`${styles.historyAmount} ${item.amount > 0 ? styles.amountPositive : ''}`}>
                   {item.amount > 0 ? '+' : ''}{item.amount}

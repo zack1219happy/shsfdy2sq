@@ -1,98 +1,106 @@
 'use client'
 
-import { useEffect, useState, useCallback, useSyncExternalStore } from 'react'
+import { useEffect, useState, useCallback, useRef, useSyncExternalStore, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { faCheckCircle, faCircleExclamation, faCircleInfo, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import Modal from '@/components/Modal'
+import FaIcon from '@/components/FaIcon'
+import type { ConfirmationRequest, ToastKind } from '@/lib/toast'
+import styles from '@/styles/feedback.module.css'
+import dialogStyles from '@/styles/modal.module.css'
 
 interface Toast {
   id: number
   message: string
+  kind: ToastKind
   leaving?: boolean
 }
 
+const icons = { success: faCheckCircle, error: faCircleExclamation, warning: faTriangleExclamation, info: faCircleInfo }
 let nextToastId = 0
-
-/** 空订阅：仅用于 SSR/hydration 阶段区分客户端挂载状态 */
 const emptySubscribe = () => () => {}
 
-/**
- * ToastProvider — 基于 React Portal 的全局 Toast 通知
- *
- * 监听自定义 DOM 事件 'show-toast'，使 showWarningToast() 等命令式
- * 调用仍然生效，但渲染由 React 的 Portal 管理。
- *
- * 在 layout.tsx 中包裹 <ToastProvider> 即可使用。
- */
 export default function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([])
-  // SSR/hydration 阶段返回 false，挂载后返回 true，避免在服务端访问 document.body
+  const [confirmation, setConfirmation] = useState<ConfirmationRequest | null>(null)
+  const pending = useRef<ConfirmationRequest | null>(null)
+  const timers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false)
+  const toastRoot = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const node = toastRoot.current
+    if (!node || typeof node.showPopover !== 'function') return
+    if (node.matches(':popover-open')) node.hidePopover()
+    if (toasts.length) node.showPopover()
+  }, [toasts, mounted])
 
-  const addToast = useCallback((message: string) => {
-    const id = nextToastId++
-    setToasts((prev) => [...prev, { id, message }])
 
-    // 3 秒后标记退出，再 300ms 后移除
-    setTimeout(() => {
-      setToasts((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, leaving: true } : t)),
-      )
-      setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id))
-      }, 300)
-    }, 3000)
+  const finish = useCallback((accepted: boolean) => {
+    const request = pending.current
+    pending.current = null
+    setConfirmation(null)
+    request?.resolve(accepted)
   }, [])
 
-  // 监听自定义 DOM 事件
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail
-      addToast(detail?.message ?? '')
+  const addToast = useCallback((message: string, kind: ToastKind) => {
+    const id = nextToastId++
+    setToasts(prev => [...prev.filter(t => t.message !== message || t.kind !== kind), { id, message, kind }].slice(-4))
+    const schedule = (fn: () => void, delay: number) => {
+      const timer = setTimeout(() => { timers.current.delete(timer); fn() }, delay)
+      timers.current.add(timer)
     }
-    window.addEventListener('show-toast', handler)
-    return () => window.removeEventListener('show-toast', handler)
+    schedule(() => {
+      setToasts(prev => prev.map(t => t.id === id ? { ...t, leaving: true } : t))
+      schedule(() => setToasts(prev => prev.filter(t => t.id !== id)), 200)
+    }, kind === 'error' ? 5000 : 3000)
+  }, [])
+
+  useEffect(() => {
+    const onToast = (event: Event) => {
+      const detail = (event as CustomEvent<{message: string; kind?: ToastKind}>).detail
+      if (detail?.message) addToast(detail.message, detail.kind && detail.kind in icons ? detail.kind : 'warning')
+    }
+    const onConfirm = (event: Event) => {
+      const request = (event as CustomEvent<ConfirmationRequest>).detail
+      if (!request) return
+      event.preventDefault()
+      if (pending.current) { request.resolve(false); return }
+      pending.current = request
+      setConfirmation(request)
+    }
+    const activeTimers = timers.current
+    window.addEventListener('show-toast', onToast)
+    window.addEventListener('confirm-action', onConfirm)
+    return () => {
+      window.removeEventListener('show-toast', onToast)
+      window.removeEventListener('confirm-action', onConfirm)
+      pending.current?.resolve(false)
+      pending.current = null
+      activeTimers.forEach(clearTimeout)
+      activeTimers.clear()
+    }
   }, [addToast])
 
-  return (
-    <>
-      {children}
-      {mounted &&
-        createPortal(
-          <div
-            style={{
-              position: 'fixed',
-              top: '12px',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 9999,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-              pointerEvents: 'none',
-            }}
-          >
-            {toasts.map((t) => (
-              <div
-                key={t.id}
-                style={{
-                  display: 'inline-block',
-                  background: '#dc2626',
-                  color: '#fff',
-                  padding: '10px 24px',
-                  borderRadius: 'var(--border-radius, 4px)',
-                  fontSize: '0.9rem',
-                  fontWeight: 500,
-                  boxShadow: '0 4px 16px rgba(220, 38, 38, 0.3)',
-                  animation: t.leaving
-                    ? 'fadeOut 0.3s ease-out forwards'
-                    : 'toastFadeInDown 0.2s ease-out',
-                }}
-              >
-                {t.message}
-              </div>
-            ))}
-          </div>,
-          document.body,
-        )}
-    </>
-  )
+  return <>
+    {children}
+    {mounted && createPortal(
+      <div ref={toastRoot} popover="manual" className={styles.toastStack}>
+        {toasts.map(t => <div key={t.id} className={styles.toast} data-kind={t.kind} data-leaving={t.leaving || undefined} role={t.kind === 'error' ? 'alert' : 'status'}>
+          <span className={styles.toastIcon}><FaIcon name={icons[t.kind]} /></span>
+          <span>{t.message}</span>
+        </div>)}
+      </div>, document.body)}
+    {mounted && confirmation && <ConfirmationDialog request={confirmation} finish={finish} />}
+  </>
+}
+
+function ConfirmationDialog({ request, finish }: { request: ConfirmationRequest; finish: (accepted: boolean) => void }) {
+  return <Modal title={request.title} onClose={() => finish(false)} size="compact" dismissOnBackdrop={false}
+    initialFocus="[data-confirm-cancel]"
+    footer={<>
+      <button data-confirm-cancel type="button" className={dialogStyles.dialogBtn + ' ' + dialogStyles.dialogBtnCancel} onClick={() => finish(false)}>取消</button>
+      <button type="button" className={dialogStyles.dialogBtn + ' ' + (request.destructive ? styles.dangerButton : dialogStyles.dialogBtnConfirm)} onClick={() => finish(true)}>{request.confirmLabel}</button>
+    </>}>
+    {request.message && <p className={styles.confirmMessage}>{request.message}</p>}
+  </Modal>
 }

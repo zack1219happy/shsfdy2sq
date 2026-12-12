@@ -7,9 +7,10 @@
 
 'use client'
 
+import { copyText } from '@/lib/clipboard'
 import { useEffect, type RefObject } from 'react'
 import { codeActionsHtml, downloadCode } from './code-block'
-import { showWarningToast } from './toast'
+import { showErrorToast } from './toast'
 
 const COPIED_HTML =
   '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><polyline points="20 6 9 17 4 12"/></svg>已复制'
@@ -60,14 +61,14 @@ export function useCodeCopy(containerRef: RefObject<HTMLElement | null>) {
       if (source === undefined || source === null) return
       e.preventDefault()
       if (btn.hasAttribute('data-code-download-btn')) {
-        try { downloadCode(source, wrapper.dataset.codeLang || '') } catch { showWarningToast('代码下载失败') }
+        try { downloadCode(source, wrapper.dataset.codeLang || '') } catch { showErrorToast('代码下载失败') }
         return
       }
       const previous = feedback.get(btn)
       const original = previous?.html ?? btn.innerHTML
       if (previous) clearTimeout(previous.timer)
       try {
-        await navigator.clipboard.writeText(source)
+        await copyText(source)
         btn.innerHTML = COPIED_HTML
       } catch {
         btn.innerHTML = FAILED_HTML

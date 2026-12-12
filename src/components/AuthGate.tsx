@@ -1,5 +1,7 @@
 'use client'
 
+import { COMMUNITY_REQUEST_TIMEOUT_MS } from '@/lib/network-policy'
+import Modal from '@/components/Modal'
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -102,7 +104,7 @@ export default function AuthGate({ children }: Props) {
               try {
                 const response = await fetch(new URL('/auth/v1/health', SUPABASE_URL), {
                   headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! },
-                  cache: 'no-store', signal: AbortSignal.timeout(2500),
+                  cache: 'no-store', signal: AbortSignal.timeout(COMMUNITY_REQUEST_TIMEOUT_MS),
                 })
                 if (!response.ok) throw new Error('社区服务暂不可用')
               } catch {
@@ -188,7 +190,7 @@ export default function AuthGate({ children }: Props) {
   } : undefined} />
 
   return (
-    <UserColorProvider>
+    <UserColorProvider key={session ? JSON.stringify([session.userId,session.sessionEpoch??session.loginTime]) : "offline-public"}>
       {presentation && <div className={styles.presentationBanner} role="status">
         <span>离线展示 · 仅查看已同步内容，无需登录</span>
         <button type="button" onClick={() => {
@@ -352,10 +354,7 @@ function LoginScreen({
 
       {/* 封禁弹窗 */}
       {ban && remaining > 0 && (
-        <div className={styles.banOverlay}>
-          <div className={styles.banModal}>
-            <div className={styles.banIcon}>🚫</div>
-            <h2 className={styles.banTitle}>账号已被封禁</h2>
+        <Modal title="账号已被封禁" onClose={() => { setBan(null); setCredential("") }} size="compact" dismissOnBackdrop={false}>
             <p className={styles.banBody}>账号：{ban.username}</p>
             {reason?.trim() && <BanReason reason={reason} />}
             <p className={styles.banExpiry}>
@@ -367,8 +366,7 @@ function LoginScreen({
             >
               返回登录 / 切换账号
             </button>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

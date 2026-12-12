@@ -8,7 +8,8 @@
    ============================================ */
 
 import { useCallback, useState, useSyncExternalStore } from 'react'
-import { createPortal } from 'react-dom'
+import Modal from '@/components/Modal'
+import dialogStyles from '@/styles/modal.module.css'
 import styles from '@/styles/emoji.module.css'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
@@ -58,6 +59,7 @@ export function checkNameError(name: string, taken: string[] = []): string {
 export function presentName(options: NameDialogOptions): Promise<string | null> {
   if (typeof window === 'undefined') return Promise.resolve(null)
   return new Promise((resolve) => {
+    if (current) { resolve(null); return }
     setStore({ ...options, resolve })
   })
 }
@@ -115,7 +117,6 @@ export function EmojiDialogHost() {
   const onConfirm = async () => {
     if (busy) return
     revealAll()
-    revealAll()
     const problem = checkNameError(value, state.taken ?? [])
     if (problem) { setError(problem); return }
     if (state.onSubmit) {
@@ -133,39 +134,16 @@ export function EmojiDialogHost() {
     finish(value)
   }
 
-  return createPortal(
-    <div
-      className={styles.overlay}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) finish(null) }}
-    >
-      <div className={styles.dialog}>
-        <div className={styles.dialogTitle}>{state.title}</div>
-        {state.hint && <p className={styles.dialogHint}>{state.hint}</p>}
-        <input
-          className={`${styles.dialogInput} ${submitError ? styles.dialogInputInvalid : ''}`}
-          value={value}
-          aria-invalid={showNameError && !!invalid}
-          onFocus={() => touch('name')}
-          onChange={(e) => { setValue(e.target.value); setError('') }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void onConfirm() }
-            if (e.key === 'Escape') finish(null)
-          }}
-        />
-        {submitError && <p className={styles.dialogError}>{submitError}</p>}
-        <div className={styles.dialogActions}>
-          <button type="button" className={styles.btn} onClick={() => finish(null)}>取消</button>
-          <button
-            type="button"
-            className={styles.btnPrimary}
-            disabled={busy}
-            onClick={() => void onConfirm()}
-          >
-            {state.confirmLabel ?? '确定'}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
+  return <Modal title={state.title} size="compact" busy={busy} onClose={() => finish(null)}
+    footer={<>
+      <button type="button" className={dialogStyles.dialogBtn + ' ' + dialogStyles.dialogBtnCancel} disabled={busy} onClick={() => finish(null)}>取消</button>
+      <button type="button" className={dialogStyles.dialogBtn + ' ' + dialogStyles.dialogBtnConfirm} disabled={busy} onClick={() => void onConfirm()}>{busy ? '提交中…' : state.confirmLabel ?? '确定'}</button>
+    </>}>
+    {state.hint && <p className={styles.dialogHint}>{state.hint}</p>}
+    <input className={`${styles.dialogInput} ${submitError ? styles.dialogInputInvalid : ''}`} value={value}
+      aria-label="名称" aria-invalid={showNameError && !!invalid}
+      onFocus={() => touch('name')} onChange={e => { setValue(e.target.value); setError('') }}
+      onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void onConfirm() } }} />
+    {submitError && <p className={styles.dialogError} role="alert">{submitError}</p>}
+  </Modal>
 }

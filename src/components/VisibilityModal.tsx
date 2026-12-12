@@ -1,5 +1,7 @@
 'use client'
 
+import Modal from '@/components/Modal'
+import modalStyles from '@/styles/modal.module.css'
 import { useMemo, useState } from 'react'
 import { UserName } from '@/components/UserName'
 import { getPinyinInitials } from '@/lib/people'
@@ -41,22 +43,24 @@ export default function VisibilityModal({
   )
 
   return (
-    <div className={styles.modalOverlay} onClick={onClose}>
-      <div className={styles.visibilityModal} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.visibilityModalHeader}>
-          <h3>选择不可见用户</h3>
-          <button type="button" className={styles.visibilityModalClose} onClick={onClose}>
-            ✕
+    <Modal title="选择不可见用户" onClose={onClose} size="normal" bareBody initialFocus="input" footer={<>
+          <span className={styles.visibilityModalHint} style={{ flex: 1, minWidth: 0 }}>
+            开启开关 = 该用户<strong>不可见</strong>此帖子
+          </span>
+          <button
+            type="button"
+            className={`${modalStyles.dialogBtn} ${modalStyles.dialogBtnConfirm}`}
+            onClick={onClose}
+          >
+            完成
           </button>
-        </div>
-
+        </>}>
         <div className={styles.visibilityModalSearch}>
           <input
             type="text"
             placeholder="搜索姓名或用户名…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            autoFocus
           />
         </div>
 
@@ -75,12 +79,11 @@ export default function VisibilityModal({
                       <span className={styles.visibilityModalInitials}>{getPinyinInitials(u.name)}</span>
                       <span className={styles.visibilityModalUsername}>@<UserName username={u.username} userId={u.id} link={false} /></span>
                     </span>
-                    <div
+                    <button type="button" role="switch" aria-checked={excluded} aria-label={u.username + ' 不可见'}
                       className={`${styles.toggleSwitch} ${excluded ? styles.toggleOn : ''}`}
-                      onClick={() => onToggle(u.id)}
-                    >
-                      <div className={styles.toggleSlider} />
-                    </div>
+                      onClick={() => onToggle(u.id)}>
+                      <span className={styles.toggleSlider} />
+                    </button>
                   </label>
                 )
               })}
@@ -88,19 +91,6 @@ export default function VisibilityModal({
           )}
         </div>
 
-        <div className={styles.visibilityModalFooter}>
-          <span className={styles.visibilityModalHint}>
-            开启开关 = 该用户<strong>不可见</strong>此帖子
-          </span>
-          <button
-            type="button"
-            className={`${styles.btn} ${styles.btnPrimary}`}
-            onClick={onClose}
-          >
-            完成
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

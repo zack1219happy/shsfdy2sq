@@ -1,5 +1,7 @@
 'use client'
 
+import { invalidateListView } from '../list-view'
+
 import { supabase } from '../supabase'
 
 /* =============================================================
@@ -87,6 +89,7 @@ export async function addComment(
     p_parent_id: parentId || null,
   })
   if (error) throw new Error('提交失败: ' + error.message)
+  if (source === 'plaza') invalidateListView('plaza')
   return data as string
 }
 
@@ -94,5 +97,6 @@ export async function addComment(
 export async function deleteComment(commentId: string): Promise<boolean> {
   const { data, error } = await supabase.rpc('delete_comment', { p_comment_id: commentId })
   if (error) throw new Error('删除失败: ' + error.message)
+  if (data) invalidateListView('plaza')
   return !!data
 }

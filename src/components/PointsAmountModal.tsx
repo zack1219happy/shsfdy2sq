@@ -1,6 +1,9 @@
 'use client'
 
 import { integerError, invalidField } from '@/lib/form-validation'
+import Modal from '@/components/Modal'
+import modalStyles from '@/styles/modal.module.css'
+import { showSuccessToast } from '@/lib/toast'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
@@ -70,9 +73,9 @@ export default function PointsAmountModal({
         try {
             const ok = await onSubmit(amount)
             if (ok) {
-                setResult({ success: true, text: successText(amount) })
                 onSuccess?.(amount)
-                setTimeout(onClose, 1000)
+                showSuccessToast(successText(amount))
+                onClose()
             } else {
                 setResult({ success: false, text: fallbackError })
             }
@@ -84,12 +87,16 @@ export default function PointsAmountModal({
     }
 
     return (
-        <div className={pointsStyles.awardModal} onClick={onClose}>
-            <div className={pointsStyles.awardCard} onClick={(e) => e.stopPropagation()}>
-                <div className={pointsStyles.awardHeader}>
-                    <h3>{title}</h3>
-                    <button className={pointsStyles.awardClose} onClick={onClose}>✕</button>
-                </div>
+        <Modal title={title} onClose={onClose} busy={submitting} size="compact" footer={<>
+            <button type="button" className={modalStyles.dialogBtn + " " + modalStyles.dialogBtnCancel} disabled={submitting} onClick={onClose}>取消</button>
+            <button type="button"
+                    className={modalStyles.dialogBtn + " " + modalStyles.dialogBtnConfirm}
+                    onClick={handleSubmit}
+                    disabled={submitting}
+                >
+                    {submitting ? busyLabel : confirmLabel(amountError ? initialAmount : amount)}
+                </button>
+        </>}>
                 <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', marginBottom: 12 }}>{subtitle}</p>
 
                 <div className={pointsStyles.awardPresets}>
@@ -128,19 +135,11 @@ export default function PointsAmountModal({
                     </div>
                 )}
 
-                <button
-                    className={pointsStyles.awardSubmit}
-                    onClick={handleSubmit}
-                    disabled={submitting}
-                >
-                    {submitting ? busyLabel : confirmLabel(amountError ? initialAmount : amount)}
-                </button>
                 {result && (
                     <div className={`${pointsStyles.awardResult} ${result.success ? pointsStyles.awardSuccess : pointsStyles.awardError}`}>
                         {result.text}
                     </div>
                 )}
-            </div>
-        </div>
+        </Modal>
     )
 }

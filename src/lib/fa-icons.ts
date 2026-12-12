@@ -26,6 +26,7 @@ import {
   faDice,
   faEnvelope,
   faEye,
+  faFileImport,
   faFileLines,
   faFolder,
   faFolderPlus,
@@ -105,6 +106,7 @@ register(faCopy)
 register(faDice)
 register(faEnvelope)
 register(faEye)
+register(faFileImport)
 register(faFileLines)
 register(faFolder)
 register(faFolderPlus)

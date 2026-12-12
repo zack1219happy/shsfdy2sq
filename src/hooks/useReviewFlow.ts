@@ -1,5 +1,6 @@
 'use client'
 
+import { confirmAction, errorMessage, showErrorToast, showSuccessToast } from '@/lib/toast'
 import { integerError } from '@/lib/form-validation'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -14,7 +15,7 @@ export interface ReviewDraft {
 }
 
 interface UseReviewFlowOptions<TItem extends { id: string }, TDetail extends { id: string }> {
-    /** 面板是否处于激活 tab（如 requests 面板仅在 tab=requests 时激活） */
+    /** 当前面板参与统一列表或详情展示 */
     active: boolean
     /** 是否具备审核权限 */
     enabled: boolean
@@ -44,6 +45,8 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
     const [items, setItems] = useState<TItem[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
+    const [listVersion, setListVersion] = useState(0)
+    const reload = useCallback(() => { setLoading(true); setError(null); setListVersion(v => v + 1) }, [])
 
     // ── 详情 ──
     const [detail, setDetail] = useState<TDetail | null>(null)
@@ -61,6 +64,9 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
     if (prevDetailKey !== detailKey) {
         setPrevDetailKey(detailKey)
         setDetailLoading(true)
+        setDetail(null)
+        setComment('')
+        setPoints(String(defaultPoints))
     }
 
     // initDraft 通过 ref 引用，允许调用方传内联箭头函数而不触发详情重载
@@ -69,7 +75,7 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
         initDraftRef.current = initDraft
     })
 
-    // 激活态变化时列表回到加载中（如每次进入 requests tab 都重新拉取待审请求）
+    // 从详情回到统一列表时重新加载另一类待审请求。
     const [prevActive, setPrevActive] = useState(active)
     if (prevActive !== active) {
         setPrevActive(active)
@@ -80,22 +86,27 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
     // 加载待审列表
     useEffect(() => {
         if (!canWork) return
+        let alive = true
         fetchList()
-            .then(setItems)
-            .catch((e: { message?: string }) => setError(e?.message ?? '加载失败'))
-            .finally(() => setLoading(false))
-    }, [canWork, fetchList])
+            .then(rows => { if (alive) setItems(rows) })
+            .catch((e: { message?: string }) => { if (alive) setError(e?.message ?? '加载失败') })
+            .finally(() => { if (alive) setLoading(false) })
+        return () => { alive = false }
+    }, [canWork, fetchList, listVersion])
 
     // 加载详情
     useEffect(() => {
         if (!selectedId || !canWork) return
+        let alive = true
         fetchDetail(selectedId)
             .then((d) => {
+                if (!alive) return
                 setDetail(d)
                 if (d) setDraft({ title: '', content: '', ...initDraftRef.current?.(d) })
             })
-            .catch(() => setDetail(null))
-            .finally(() => setDetailLoading(false))
+            .catch(() => { if (alive) setDetail(null) })
+            .finally(() => { if (alive) setDetailLoading(false) })
+        return () => { alive = false }
     }, [selectedId, canWork, fetchDetail])
 
     /** 打开某条待审项（清空反馈意见、积分回到默认值，返回 id 供路由跳转） */
@@ -121,30 +132,28 @@ export function useReviewFlow<TItem extends { id: string }, TDetail extends { id
             runAction: (id: string, draft: ReviewDraft, comment: string, current: TDetail, points: number) => Promise<unknown>,
         ) => {
             if (!detail || submitting || (kind === 'approve' && integerError(points,0,1000))) return
-            if (kind === 'reject' && !comment.trim() && !window.confirm('没有填写反馈意见，确定要驳回吗？')) return
+            if (kind === 'reject' && !comment.trim() && !await confirmAction({title:'驳回申请？', message:'尚未填写反馈意见。',confirmLabel:'驳回',destructive:true})) return
             setSubmitting(true)
             try {
                 await runAction(detail.id, draft, comment, detail, kind === 'approve' ? Number(points) : 0)
-                const updated = await fetchList()
-                setItems(updated)
+                setItems(previous => previous.filter(item => item.id !== detail.id))
+                reload()
+                showSuccessToast(kind === 'approve' ? '已批准' : '已驳回')
                 setDetail(null)
                 setComment('')
                 setPoints(String(defaultPoints))
                 onSettled()
             } catch (e) {
-                window.alert(
-                    (kind === 'approve' ? '批准失败: ' : '驳回失败: ') +
-                        ((e as { message?: string })?.message || '未知错误'),
-                )
+                showErrorToast((kind === 'approve' ? '批准失败：' : '驳回失败：') + errorMessage(e, '请重试'))
             } finally {
                 setSubmitting(false)
             }
         },
-        [detail, submitting, comment, draft, points, defaultPoints, fetchList, onSettled],
+        [detail, submitting, comment, draft, points, defaultPoints, reload, onSettled],
     )
 
     return {
-        items, loading, error,
+        items, loading, error, reload,
         detail, detailLoading,
         draft, setDraft,
         comment, setComment,

@@ -15,6 +15,7 @@ const BIG_SCREEN_QUERY = '(min-width: 768px)'
 interface ToolbarProps {
   onAction: (btn: ToolbarBtnType) => void
   toggleState: ToggleState
+  onEditSandbox?: () => void
 }
 
 /**
@@ -23,7 +24,7 @@ interface ToolbarProps {
  * - 大屏（>768px）：完整按钮组
  * - 小屏（≤768px）：精简按钮组
  */
-export default function Toolbar({ onAction, toggleState }: ToolbarProps) {
+export default function Toolbar({ onAction, toggleState, onEditSandbox }: ToolbarProps) {
   // 惰性初始化读取初始匹配状态（组件由 ssr:false 动态加载，仅客户端渲染）
   const [isBigScreen, setIsBigScreen] = useState(() => {
     if (typeof window === 'undefined') return true
@@ -51,6 +52,7 @@ export default function Toolbar({ onAction, toggleState }: ToolbarProps) {
           onClick={onAction}
         />
       ))}
+      {onEditSandbox && <button type="button" className={styles.toolbarBtn} onClick={onEditSandbox} title="编辑 Sandbox 源码" aria-label="编辑 Sandbox 源码">Sandbox</button>}
     </div>
   )
 }

@@ -1,4 +1,5 @@
 'use client'
+import { formatDateTime } from '@/lib/datetime'
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -15,7 +16,7 @@ import { getSession } from '@/lib/auth'
 import { isOfflineConnection, isOfflinePresentation } from '@/lib/offline'
 import { isAdminRole } from '@/lib/permissions'
 import { lineDiff } from '@/lib/diff'
-import { showWarningToast } from '@/lib/toast'
+import { confirmAction, showSuccessToast } from '@/lib/toast'
 import activity from '@/styles/wiki-activity.module.css'
 import styles from '@/styles/wiki-history.module.css'
 import shared from '@/styles/wiki-collaboration.module.css'
@@ -127,12 +128,12 @@ function History({slug,initial}:{slug:string;initial:string}){
     if(!selected||selected.revision<=0||writing||!canWrite||pending!==null)return
     setError('')
     if(!reason.trim()||reason.length>1000){setError('请输入 1–1000 字回退原因');return}
-    if(!window.confirm(direct?'确定恢复为此版本？将创建新版本。':'确定提交回退申请？'))return
+    if(direct && !await confirmAction({title:'恢复为此版本？',message:'将创建新版本，历史版本仍会保留。',confirmLabel:'恢复'}))return
     setWriting(true)
-    try{await rollbackVersion(slug,selected.revision,reason.trim(),direct);setReason('');setRestoreOpen(false);showWarningToast(direct?'已回退，历史版本仍保留':'已提交回退申请');if(direct)await load(null)}
+    try{await rollbackVersion(slug,selected.revision,reason.trim(),direct);setReason('');setRestoreOpen(false);showSuccessToast(direct?'已回退，历史版本仍保留':'已提交回退申请');if(direct)await load(null)}
     catch(e){setError(e instanceof Error?e.message:'回退失败')}finally{setWriting(false)}
   }
-  const date=(value:string)=>new Date(value).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
+  const date=formatDateTime
   return <main className={styles.page}>
     <WikiActivityHeader title="版本历史" icon={faClockRotateLeft} description={rows[0]?.title??'查看、比较页面的历史版本。'}
       action={<Link className={activity.control} href={slug==='home'?'/wiki':'/wiki/page?slug='+encodeURIComponent(slug)}><FaIcon name={faArrowLeft}/> 返回页面</Link>}/>
@@ -153,7 +154,7 @@ function History({slug,initial}:{slug:string;initial:string}){
               </Link>
               <div className={styles.recordMeta}>{row.author_id?<UserName userId={row.author_id} username={row.author_username??'用户'}/>:row.revision>0&&row.kind==='baseline'?'历史作者未核实':'系统'}</div>
             </div>)}
-            <WikiActivityFooter busy={busy} error={listError} more={more} count={rows.length} endText="已显示全部记录"
+            <WikiActivityFooter busy={busy} error={listError} more={more} count={rows.length}
               empty={<p>暂无历史记录</p>} onMore={()=>void load(rows.at(-1)?.revision??null)} onRetry={()=>void load(rows.at(-1)?.revision??null)}/>
           </div>
         </section>

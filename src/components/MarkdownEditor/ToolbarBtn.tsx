@@ -30,15 +30,18 @@ export default function ToolbarBtn({ btn, toggleState, onClick }: ToolbarBtnProp
   const title =
     typeof btn.title === 'function' ? btn.title(toggleState) : (btn.title ?? '')
 
+  const icon = typeof btn.icon === 'function' ? btn.icon(toggleState) : btn.icon
+
   return (
     <button
       className={styles.toolbarBtn}
       title={title}
       onClick={() => onClick(btn)}
       aria-label={title}
+      aria-pressed={btn.name === 'scrollSync' ? toggleState.scrollSyncEnabled : undefined}
       type="button"
     >
-      {btn.icon && <FontAwesomeIcon icon={btn.icon} />}
+      {icon && <FontAwesomeIcon icon={icon} />}
       {btn.content &&
         (typeof btn.content === 'function'
           ? btn.content(toggleState)

@@ -1,7 +1,9 @@
 'use client'
 
+import CommunityTime from '@/components/CommunityTime'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
+import Link from 'next/link'
 import { getSession } from '@/lib/auth'
 import { Conversation, getConversations, getUnreadDmCount } from '@/lib/api/dm'
 import { fetchAllUsers } from '@/lib/api/users'
@@ -12,22 +14,7 @@ import { UserName } from '@/components/UserName'
 import styles from '@/styles/dm-filepad.module.css'
 
 export default function DmFilePad() {
-  const router = useRouter()
-  // 初始 activeConvId 从 URL 读取（对话列表为客户端加载，SSR 阶段不渲染该项，无 hydration mismatch）
-  const [activeConvId, setActiveConvId] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null
-    return new URLSearchParams(window.location.search).get('conv')
-  })
-
-  const syncActiveConv = useCallback(() => {
-    const params = new URLSearchParams(window.location.search)
-    setActiveConvId(params.get('conv'))
-  }, [])
-
-  useEffect(() => {
-    window.addEventListener('popstate', syncActiveConv)
-    return () => window.removeEventListener('popstate', syncActiveConv)
-  }, [syncActiveConv])
+  const activeConvId=useSearchParams().get('conv')
 
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [allUsers, setAllUsers] = useState<UserInfo[]>([])
@@ -102,24 +89,6 @@ export default function DmFilePad() {
 
   const showUserResults = showNew && search.trim().length > 0
 
-  const navigateToConversation = useCallback(
-    (conversationId?: string, userId?: string) => {
-      const params = new URLSearchParams()
-      if (conversationId) params.set('conv', conversationId)
-      if (userId) params.set('user', userId)
-      const nextUrl = params.toString() ? `/dm?${params.toString()}` : '/dm'
-      // 先同步改写浏览器 URL + 发送自定义事件通知页面组件，
-      // 再用 router.push 同步 Next.js 路由状态。
-      // 二者缺一不可：仅 router.push 无法保证 layout→page 的同路径 query 传播。
-      if (window.location.pathname + window.location.search !== nextUrl) {
-        window.history.replaceState({}, '', nextUrl)
-        window.dispatchEvent(new CustomEvent('dm-route-change'))
-      }
-      router.push(nextUrl)
-    },
-    [router],
-  )
-
   return (
     <div className={styles.container}>
       {/* 标题 */}
@@ -171,20 +140,12 @@ export default function DmFilePad() {
                     (c) => c.other_user_id === u.id,
                   )
                   return (
-                    <button
+                    <Link
                       key={u.id}
                       className={styles.userItem}
-                      onClick={() => {
-                        if (existingConv) {
-                          setActiveConvId(existingConv.conversation_id)
-                          navigateToConversation(existingConv.conversation_id)
-                        } else {
-                          setActiveConvId(null)
-                          navigateToConversation(undefined, u.id)
-                        }
-                        setShowNew(false)
-                        setSearch('')
-                      }}
+                      prefetch={false}
+                      href={existingConv ? '/dm?conv='+encodeURIComponent(existingConv.conversation_id) : '/dm?user='+encodeURIComponent(u.id)}
+                      onNavigate={() => {setShowNew(false);setSearch('')}}
                     >
                       <span className={styles.userItemName}>
                         <UserName username={u.username} userId={u.id} link={false} />
@@ -192,7 +153,7 @@ export default function DmFilePad() {
                           <span className={styles.userItemHint}>已有对话</span>
                         )}
                       </span>
-                    </button>
+                    </Link>
                   )
                 })}
               </div>
@@ -208,13 +169,12 @@ export default function DmFilePad() {
           filteredConvs.map((conv) => {
             const isActive = conv.conversation_id === activeConvId
             return (
-              <button
+              <Link
                 key={conv.conversation_id}
                 className={`${styles.item} ${isActive ? styles.itemActive : ''} ${conv.unread_count > 0 ? styles.itemUnread : ''}`}
-                onClick={() => {
-                  setActiveConvId(conv.conversation_id)
-                  navigateToConversation(conv.conversation_id)
-                }}
+                href={'/dm?conv='+encodeURIComponent(conv.conversation_id)}
+                prefetch={false}
+                aria-current={isActive?'page':undefined}
               >
                 <div className={styles.itemTop}>
                   <span className={styles.itemName}>
@@ -226,37 +186,17 @@ export default function DmFilePad() {
                     )}
                   </span>
                   <span className={styles.itemTime}>
-                    {formatTime(conv.last_message_at)}
+                    <CommunityTime value={conv.last_message_at}/>
                   </span>
                 </div>
                 <span className={styles.itemPreview}>
                   {conv.last_message || ''}
                 </span>
-              </button>
+              </Link>
             )
           })
         )}
       </div>
     </div>
   )
-}
-
-function formatTime(dateStr: string | null): string {
-  if (!dateStr) return ''
-  const d = new Date(dateStr)
-  const now = new Date()
-  const diffMs = now.getTime() - d.getTime()
-  const diffMin = Math.floor(diffMs / 60000)
-  const diffHour = Math.floor(diffMs / 3600000)
-  const diffDay = Math.floor(diffMs / 86400000)
-
-  if (diffMin < 1) return '刚刚'
-  if (diffMin < 60) return `${diffMin}分钟前`
-  if (diffHour < 24) return `${diffHour}小时前`
-  if (diffDay < 7) return `${diffDay}天前`
-
-  if (d.getFullYear() === now.getFullYear()) {
-    return `${d.getMonth() + 1}/${d.getDate()}`
-  }
-  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
 }

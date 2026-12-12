@@ -22,16 +22,12 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
-          import json, os
-          pre = "-" in os.environ["GITHUB_REF_NAME"]
+          import json
           targets = [
             dict(os="windows-latest", platform="win", arch="x64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --win portable nsis --x64 --publish never"),
             dict(os="ubuntu-24.04-arm", platform="linux", arch="arm64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --linux deb --arm64 --publish never"),
+            dict(os="ubuntu-24.04", platform="webview", arch="x64", command="python3 desktop-webview/build.py"),
           ]
-          if pre:
-              targets.append(dict(os="ubuntu-24.04", platform="webview", arch="x64", command="python3 desktop-webview/build.py"))
-          else:
-              targets.append(dict(os="ubuntu-24.04", platform="linux", arch="x64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --linux deb --x64 --publish never"))
           print("matrix=" + json.dumps({"include": targets}, separators=(",", ":")))
           PYTHON
 
@@ -97,11 +93,6 @@ jobs:
           mkdir -p "release/$GITHUB_REF_NAME"
           cp release/portable-perf/community-webview2-preview.exe "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-webview_x64.exe"
 
-      - name: Normalize Linux x64 artifact name
-        if: matrix.platform == 'linux' && matrix.arch == 'x64'
-        shell: bash
-        run: mv "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-linux_amd64.deb" "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-linux_x64.deb"
-
       - name: Upload Windows installer
         if: matrix.platform == 'win'
         uses: actions/upload-artifact@v4
@@ -145,12 +136,10 @@ jobs:
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          platforms=(win_x64 win_x64-setup linux_arm64)
+          platforms=(win_x64 win_x64-setup linux_arm64 webview_x64)
           if [[ "$version" == *-* ]]; then
-            platforms+=(webview_x64)
             release_flags=(--prerelease --latest=false)
           else
-            platforms+=(linux_x64)
             release_flags=(--prerelease=false --latest)
           fi
           assets=()

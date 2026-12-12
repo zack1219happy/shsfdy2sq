@@ -15,7 +15,7 @@ import {
 import { desktopBridge } from '@/lib/useBrowserNotifications'
 import FaIcon from '@/components/FaIcon'
 import { UserName } from '@/components/UserName'
-import { showWarningToast } from '@/lib/toast'
+import { showErrorToast, showWarningToast } from '@/lib/toast'
 import type { Notification } from '@/lib/api/notifications'
 import styles from '@/styles/auth.module.css'
 
@@ -108,7 +108,7 @@ function NoticeList({ typeFilter }: { typeFilter: string | null }) {
       setNotifs(prev => [...prev, ...next.filter(n => !prev.some(old => old.id === n.id))])
       setHasMore(next.length === 50)
     } catch (e) {
-      showWarningToast(e instanceof Error ? e.message : '加载失败')
+      showErrorToast(e instanceof Error ? e.message : '加载失败')
     } finally {
       operationPending.current = false
       setLoadingMore(false)
@@ -155,7 +155,7 @@ function NoticeList({ typeFilter }: { typeFilter: string | null }) {
       }
       window.dispatchEvent(new CustomEvent('new-notification'))
     } catch (e) {
-      showWarningToast(e instanceof Error ? e.message : '操作失败，请重试')
+      showErrorToast(e instanceof Error ? e.message : '操作失败，请重试')
     } finally {
       operationPending.current = false
       setBulkBusy(false)

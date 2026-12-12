@@ -24,6 +24,6 @@ export async function fetchPointsHistory(limit = 20, offset = 0): Promise<Points
 
 export async function fetchMyPoints(): Promise<number> {
   const { data, error } = await supabase.rpc('get_my_points')
-  if (error) return 0
+  if (error) throw new Error('获取积分失败: ' + error.message)
   return (data as number) ?? 0
 }

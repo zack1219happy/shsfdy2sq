@@ -1,21 +1,25 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useTextDraft } from '@/hooks/useAutoSave'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { UserName } from '@/components/UserName'
-import { getConversations, sendMessage } from '@/lib/api/dm'
+import { getConversations } from '@/lib/api/dm'
 import { fetchAllUsers } from '@/lib/api/users'
 import type { UserInfo } from '@/types/gist'
 import DmComposer from './DmComposer'
+import MessageBubble from './MessageBubble'
+import { rememberDmPeer, useDmOutbox } from './useDmOutbox'
+import { getSession } from '@/lib/auth'
 import styles from '@/styles/dm.module.css'
 
 /** 新建对话视图（?user=xxx）：发第一条消息后跳转到会话 */
 export default function NewChatView({ otherUserId }: { otherUserId: string }) {
     const router = useRouter()
     const [otherUser, setOtherUser] = useState<UserInfo | null>(null)
-    const [input, setInput] = useState('')
-    const [sending, setSending] = useState(false)
-    const [errorMsg, setErrorMsg] = useState<string | null>(null)
+    const { text: input, setText: setInput, clearDraft } = useTextDraft(`dm-new:${otherUserId}`, true)
+    const owner = getSession()?.userId || ''
+    const outbox = useDmOutbox(owner, otherUserId)
 
     useEffect(() => {
         fetchAllUsers().then((users) => {
@@ -24,25 +28,28 @@ export default function NewChatView({ otherUserId }: { otherUserId: string }) {
         })
     }, [otherUserId])
 
-    const handleSend = useCallback(async () => {
-        if (!input.trim() || sending) return
-        setSending(true)
-        setErrorMsg(null)
-        try {
-            await sendMessage(otherUserId, input.trim())
-            const convs = await getConversations()
-            const conv = convs.find((c) => c.other_user_id === otherUserId)
-            if (conv) {
-                router.replace(`/dm?conv=${conv.conversation_id}`)
-            } else {
-                router.replace('/dm')
+    const handleSend = (text: string): boolean => {
+        if (!outbox.enqueue(text)) return false
+        clearDraft()
+        setInput('')
+        return true
+    }
+
+    // Switch to the real conversation only when doing so cannot discard another draft.
+    const settled = outbox.messages.length > 0 && outbox.entries.length === 0
+    useEffect(() => {
+        if (!settled || input) return
+        let active = true
+        getConversations().then(convs => {
+            const conv = convs.find(c => c.other_user_id === otherUserId)
+            if (active && conv) {
+                rememberDmPeer(owner,conv.conversation_id,{id:conv.other_user_id,username:conv.other_username,name:conv.other_name})
+                const query = '?conv=' + encodeURIComponent(conv.conversation_id)
+                router.replace('/dm' + query)
             }
-        } catch (e: unknown) {
-            setErrorMsg((e as { message?: string } | null)?.message || '发送失败')
-        } finally {
-            setSending(false)
-        }
-    }, [input, otherUserId, sending, router])
+        }).catch(() => { /* already sent; stay in this view */ })
+        return () => { active = false }
+    }, [settled, input, otherUserId, router, owner])
 
     return (
         <div className={styles.chatView}>
@@ -53,14 +60,13 @@ export default function NewChatView({ otherUserId }: { otherUserId: string }) {
             </div>
 
             <div className={styles.messageList}>
-                {errorMsg ? (
-                    <div className={styles.sendError}>{errorMsg}</div>
-                ) : (
-                    <p className={styles.status}>发送第一条消息给对方 👋</p>
-                )}
+                {outbox.displayed.length ? outbox.displayed.map(entry => (
+                    <MessageBubble key={entry.key} msg={entry.message} pending={entry.delivery === 'pending'}
+                        failed={entry.delivery === 'failed'} deliveryError={entry.error} onRetry={() => outbox.retry(entry.key)} onRemove={() => outbox.remove(entry.key)} />
+                )) : <p className={styles.status}>发送第一条消息给对方 👋</p>}
             </div>
 
-            <DmComposer value={input} onChange={setInput} onSubmit={handleSend} sending={sending} />
+            <DmComposer value={input} onChange={setInput} onSubmit={handleSend} />
         </div>
     )
 }

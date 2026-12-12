@@ -1,5 +1,7 @@
 'use client'
 
+import { useAutoSave, loadDraft } from '@/hooks/useAutoSave'
+
 import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
@@ -15,7 +17,7 @@ import { getSession, tryRestoreSessionFromAuth } from '@/lib/auth'
 import { submitPageRequest, fetchAllWikiPages, type WikiPageNav } from '@/lib/wiki-api'
 import { registry, titleSlugMap as staticTitleMap } from '@/data/person-registry'
 import { knownTeacherPage } from '@/lib/person-paths'
-import { showWarningToast } from '@/lib/toast'
+import { showSuccessToast } from '@/lib/toast'
 import styles from '@/styles/wiki-create.module.css'
 import forumStyles from '@/styles/forum.module.css'
 
@@ -106,18 +108,24 @@ export default function WikiCreatePage() {
   const router = useRouter()
   const [session, setSession] = useState(getSession())
 
+  const [savedDraft] = useState(() => loadDraft<{pathInput:string;slug:string;title:string;titleManuallySet:boolean;content:string;icon:string;aliases:string;redirects:string}>('wiki_new'))
   // 表单状态
-  const [pathInput, setPathInput] = useState('')     // 用户输入的原始路径（含中文）
-  const [slug, setSlug] = useState('')                // 翻译后的 slug
-  const [title, setTitle] = useState('')
-  const [titleManuallySet, setTitleManuallySet] = useState(false)  // 用户是否手动改过标题
-  const [content, setContent] = useState('')
-  const [icon, setIcon] = useState('')
-  const [aliases,setAliases] = useState('')
-  const [redirects,setRedirects] = useState('')
+  const [pathInput, setPathInput] = useState(savedDraft?.pathInput ?? '')     // 用户输入的原始路径（含中文）
+  const [slug, setSlug] = useState(savedDraft?.slug ?? '')                // 翻译后的 slug
+  const [title, setTitle] = useState(savedDraft?.title ?? '')
+  const [titleManuallySet, setTitleManuallySet] = useState(savedDraft?.titleManuallySet ?? false)  // 用户是否手动改过标题
+  const [content, setContent] = useState(savedDraft?.content ?? '')
+  const [icon, setIcon] = useState(savedDraft?.icon ?? '')
+  const [aliases,setAliases] = useState(savedDraft?.aliases ?? '')
+  const [redirects,setRedirects] = useState(savedDraft?.redirects ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
+
+  const { clearDraft } = useAutoSave({
+    key:'wiki_new', data:{pathInput,slug,title,titleManuallySet,content,icon,aliases,redirects},
+    enabled:!!(pathInput || title || content || icon || aliases || redirects), active:!!session && !success,
+  })
 
   // 映射表
   const [slugMap, setSlugMap] = useState<Record<string, string>>({ ...staticTitleMap })
@@ -230,14 +238,15 @@ export default function WikiCreatePage() {
     setError(null)
     try {
       await submitPageRequest(slug.trim(), title.trim(), content.trim(), wikiMetadataPatch(icon,aliases,redirects))
-      showWarningToast('新建页面请求已提交审核 ✅')
-      setSuccess(true)
+      const cleared = clearDraft()
+      showSuccessToast(cleared ? '新建页面请求已提交审核' : '请求已提交，后续修改已保留为草稿')
+      if (cleared) setSuccess(true)
     } catch (e) {
       setError((e as { message?: string })?.message || '提交失败')
     } finally {
       setSubmitting(false)
     }
-  }, [slug, title, content, icon, aliases, redirects, submitting, pathError, titleError, revealAll])
+  }, [slug, title, content, icon, aliases, redirects, submitting, pathError, titleError, revealAll, clearDraft])
 
   if (!session) {
     return (
@@ -273,7 +282,7 @@ export default function WikiCreatePage() {
                 setSlug('')
                 setTitle('')
                 setTitleManuallySet(false)
-                setContent('')
+                setContent('');setIcon('');setAliases('');setRedirects('')
               }}
             >
               再建一个

@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
-import { getSession } from '@/lib/auth'
+import { getSession, getSessionIdentity } from '@/lib/auth'
 import { isOfflineConnection } from '@/lib/offline'
 import { getPinyinInitials, loadPinyinInitialsFromDB } from '@/lib/people'
 import { supabase } from '@/lib/supabase'
@@ -21,8 +21,9 @@ import type {
 } from './_components/types'
 import { UUID_RE, canViewPrivacy, nextPrivacyLevel } from './_components/types'
 import { BASE_PATH } from '@/lib/constants'
-import { formatDateShort } from '@/lib/forum'
-import { showWarningToast } from '@/lib/toast'
+import { formatDateShort } from '@/lib/datetime'
+import { errorMessage, showErrorToast } from '@/lib/toast'
+import { sharedIntentQueue } from '@/lib/intent-queue'
 import styles from '@/styles/mypage.module.css'
 
 /* ==============================================================
@@ -45,7 +46,8 @@ function subscribeConnection(notify: () => void) {
 
 function UserMypage() {
     const offline = useSyncExternalStore(subscribeConnection, isOfflineConnection, () => false)
-    return <UserMypageContent key={offline ? 'offline' : 'online'} offline={offline} />
+    const target = useSearchParams().get('user') || ''
+    return <UserMypageContent key={(offline ? 'offline:' : 'online:') + target} offline={offline} />
 }
 
 function UserMypageContent({ offline }: { offline: boolean }) {
@@ -59,6 +61,8 @@ function UserMypageContent({ offline }: { offline: boolean }) {
     const [stats, setStats] = useState<UserStats | null>(null)
     const [dailyPoints, setDailyPoints] = useState<DailyPoints[]>([])
     const [followState, setFollowState] = useState<FollowState>('none')
+    const [followDisplay, setFollowDisplay] = useState<FollowState | null>(null)
+    const followQueue = sharedIntentQueue<FollowState>('follow', session?.userId,getSessionIdentity(session))
     const [initials, setInitials] = useState('')
     const [privacy, setPrivacy] = useState<PrivacySettings>({
         heatmap: 'public', stats: 'public', posts: 'public', articles: 'public', follows: 'public',
@@ -122,7 +126,6 @@ function UserMypageContent({ offline }: { offline: boolean }) {
             if (profileRes.error) throw profileRes.error
             const p = (profileRes.data as UserProfile | null) ?? null
             if (!p || (isGhostUser(p.id) && session?.userId !== p.id)) { setError('用户不存在'); setLoading(false); loadedUserRef.current = ''; return }
-            setProfile(p)
             setPrivacy({
                 heatmap: p.privacy_heatmap,
                 stats: p.privacy_stats,
@@ -135,6 +138,7 @@ function UserMypageContent({ offline }: { offline: boolean }) {
             // Public snapshot already contains the profile and content. Following,
             // identity-dependent statistics and heatmap are intentionally online-only.
             if (offline) {
+                setProfile(p)
                 setFollowState('none')
                 setStats(null)
                 setDailyPoints([])
@@ -143,46 +147,20 @@ function UserMypageContent({ offline }: { offline: boolean }) {
             }
 
             // Check mutual-follow state before requesting privacy-controlled data.
-            const { data: followData } = await supabase.rpc('get_follow_state', { p_target_username: p.username })
+            const { data: followData, error: followError } = await followQueue.readConsistent(p.id,async()=>supabase.rpc('get_follow_state', { p_target_username: p.username }),()=>getSessionIdentity()===getSessionIdentity(session)&&profileRequestIdRef.current===requestId)
+            if (profileRequestIdRef.current !== requestId || getSessionIdentity()!==getSessionIdentity(session)) return
+            if (followError) throw followError
             const viewerFollowState = (followData as { state: FollowState } | null)?.state ?? 'none'
-            if (profileRequestIdRef.current !== requestId) return
             setFollowState(viewerFollowState)
+            setProfile(p)
 
-            const viewerIsSelf = session?.userId === p.id
-            const canView = (level: PrivacyLevel) =>
-                viewerIsSelf || level === 'public' || (level === 'friends' && viewerFollowState === 'mutual')
-            const [statsRes, dailyRes] = await Promise.all([
-                canView(p.privacy_stats) ? supabase.rpc('get_user_stats', { p_user_id: p.id }) : Promise.resolve({ data: null, error: null }),
-                canView(p.privacy_heatmap) ? supabase.rpc('get_user_daily_points_from_tx', { p_user_id: p.id, p_days: 14 }) : Promise.resolve({ data: null, error: null }),
-            ])
-
-            if (profileRequestIdRef.current !== requestId) return
-            if (statsRes.data) {
-                const d = statsRes.data as Record<string, number>
-                setStats({
-                    currentPoints: d.total_points ?? 0,
-                    postsCount: d.posts_count ?? 0,
-                    articlesCount: d.articles_count ?? 0,
-                    commentsCount: d.comments_count ?? 0,
-                    pageEditsCount: d.page_edits_count ?? 0,
-                    wishesCount: d.wishes_count ?? 0,
-                })
-            } else {
-                setStats(null)
-            }
-            if (profileRequestIdRef.current !== requestId) return
-            if (dailyRes.data) {
-                setDailyPoints((dailyRes.data as { date: string; points: number }[]).map(d => ({ date: d.date.slice(5), points: d.points })))
-            } else {
-                setDailyPoints([])
-            }
 
         } catch (e) {
             if (profileRequestIdRef.current !== requestId) return
             setError(e instanceof Error ? e.message : '加载失败')
         }
         if (profileRequestIdRef.current === requestId) setLoading(false)
-    }, [session, offline])
+    }, [session, offline, followQueue])
 
     // URL 或 session 变化 → 加载数据
     useEffect(() => {
@@ -196,6 +174,7 @@ function UserMypageContent({ offline }: { offline: boolean }) {
         setStats(null)
         setDailyPoints([])
         setFollowState('none')
+        setFollowDisplay(null)
         setPosts([])
         setArticles([])
         setFollowers([])
@@ -289,20 +268,73 @@ function UserMypageContent({ offline }: { offline: boolean }) {
             if(data?.success!==true) throw new Error(data?.message || '修改失败')
         } catch(e) {
             setPrivacy(prev=>({...prev,[section]:previous}))
-            showWarningToast((e as {message?:string})?.message || '隐私设置修改失败')
+            showErrorToast((e as {message?:string})?.message || '隐私设置修改失败')
         } finally {privacyPending.current.delete(section)}
     }, [privacy])
 
-    const handleFollowToggle = useCallback(async () => {
-        if (!profile) return
-        if (followState === 'none') {
-            const { data } = await supabase.rpc('follow_user', { p_target_username: profile.username })
-            if ((data as { success: boolean })?.success) setFollowState('following')
-        } else {
-            const { data } = await supabase.rpc('unfollow_user', { p_target_username: profile.username })
-            if ((data as { success: boolean })?.success) setFollowState('none')
-        }
-    }, [profile, followState])
+    useEffect(() => {
+        if (!profile || offline || !session) return
+        const id = profile.id
+        return followQueue.observe(id, (desired, confirmed, pending) => {
+            setFollowState(confirmed)
+            setFollowDisplay(pending ? desired : null)
+        })
+    }, [profile, offline, session, followQueue])
+
+    // Permissions are based only on server-confirmed relationship, never preview.
+    useEffect(() => {
+        if (!profile || offline || !session) return
+        let active = true
+        const canView = (level: PrivacyLevel) => canViewPrivacy(level, session.userId === profile.id, followState === 'mutual')
+        Promise.all([
+            canView(privacy.stats) ? supabase.rpc('get_user_stats', {p_user_id:profile.id}) : Promise.resolve({data:null,error:null}),
+            canView(privacy.heatmap) ? supabase.rpc('get_user_daily_points_from_tx', {p_user_id:profile.id,p_days:14}) : Promise.resolve({data:null,error:null}),
+        ]).then(([statsRes,dailyRes]) => {
+            if (!active || getSessionIdentity() !== getSessionIdentity(session)) return
+            if(statsRes.error)showErrorToast(errorMessage(statsRes.error,'加载个人主页统计失败'))
+            if(dailyRes.error)showErrorToast(errorMessage(dailyRes.error,'加载积分统计失败'))
+            const d = statsRes.data as Record<string,number> | null
+            if(!statsRes.error)setStats(d ? {currentPoints:d.total_points??0,postsCount:d.posts_count??0,articlesCount:d.articles_count??0,commentsCount:d.comments_count??0,pageEditsCount:d.page_edits_count??0,wishesCount:d.wishes_count??0} : null)
+            if(!dailyRes.error)setDailyPoints((dailyRes.data as {date:string;points:number}[] | null ?? []).map(row=>({date:row.date.slice(5),points:row.points})))
+        }).catch(() => { if(active) showErrorToast('个人主页统计刷新失败') })
+        return () => {active=false}
+    }, [profile,session,offline,followState,privacy.stats,privacy.heatmap])
+
+    const mutual = followState === 'mutual'
+    const previousMutual = useRef(mutual)
+    const selectTabRef = useRef(handleTabSelect)
+    useEffect(() => { selectTabRef.current = handleTabSelect }, [handleTabSelect])
+    useEffect(() => {
+        if (previousMutual.current === mutual) return
+        previousMutual.current = mutual
+        // Newly visible tabs load immediately; existing render guards hide revoked data.
+        const timer = setTimeout(() => selectTabRef.current(activeTab),0)
+        return () => clearTimeout(timer)
+    }, [mutual, activeTab])
+
+    const handleFollowToggle = () => {
+        if (!profile || offline || !session) return
+        const owner = session.userId
+        followQueue.change(profile.id, followState, value => value === 'none' ? 'following' : 'none', {
+            canContinue: () => getSession()?.userId === owner && getSessionIdentity() === getSessionIdentity(session),
+            equivalent:(a,b)=>(a==='none')===(b==='none'),
+            commit: async (_from, desired) => {
+                const {data,error} = await supabase.rpc(desired === 'none' ? 'unfollow_user' : 'follow_user', {p_target_username:profile.username})
+                if(error) throw error
+                if(!data?.success) throw new Error(data?.message || '关注操作失败')
+                return desired
+            },
+            read: async () => {
+                const {data,error} = await supabase.rpc('get_follow_state',{p_target_username:profile.username})
+                if(error) throw error
+                const state = (data as {state:FollowState}|null)?.state
+                if(!state || !['none','following','mutual'].includes(state)) throw new Error('无法读取关注状态')
+                return state
+            },
+            publish: () => {},
+            onError: e=>showErrorToast(errorMessage(e,'关注操作失败，请重试')),
+        })
+    }
 
     if (!session && !offline) return null
     const targetKey = urlUser || session?.username
@@ -328,7 +360,7 @@ function UserMypageContent({ offline }: { offline: boolean }) {
                         readOnly={offline}
                         initials={initials}
                         isSelf={isSelf}
-                        followState={followState}
+                        followState={followDisplay ?? followState}
                         onFollowToggle={handleFollowToggle}
                     />
 
@@ -378,7 +410,7 @@ function UserMypageContent({ offline }: { offline: boolean }) {
                             visibility={privacy.posts}
                             onToggleVisibility={isSelf ? () => togglePrivacy('posts') : undefined}
                         />
-                        {hasMorePosts && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadPosts(profile.username, posts.length).catch(() => showWarningToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
+                        {hasMorePosts && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadPosts(profile.username, posts.length).catch(() => showErrorToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
                         </>
                     )}
                     {activeTab === 'articles' && (
@@ -391,7 +423,7 @@ function UserMypageContent({ offline }: { offline: boolean }) {
                             visibility={privacy.articles}
                             onToggleVisibility={isSelf ? () => togglePrivacy('articles') : undefined}
                         />
-                        {hasMoreArticles && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadArticles(profile.username, articles.length).catch(() => showWarningToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
+                        {hasMoreArticles && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadArticles(profile.username, articles.length).catch(() => showErrorToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
                         </>
                     )}
                     {activeTab === 'benben' && (
@@ -408,7 +440,7 @@ function UserMypageContent({ offline }: { offline: boolean }) {
                                     <a href={`${BASE_PATH}/?benben=${item.id}#benben-${item.id}`} className={styles.listCardDate}>{formatDateShort(item.created_at)} · 查看犇犇</a>
                                 </div>
                             ))}
-                            {hasMoreBenben && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadBenben(profile.id, benben.length).catch(() => showWarningToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
+                            {hasMoreBenben && <button disabled={tabLoading} onClick={() => { setTabLoading(true); void loadBenben(profile.id, benben.length).catch(() => showErrorToast('加载失败，请重试')).finally(() => setTabLoading(false)) }}>加载更多</button>}
                         </div>
                     )}
                     {activeTab === 'packs' && (

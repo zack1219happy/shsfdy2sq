@@ -15,6 +15,14 @@ const PAGE_SIZE = 50
 export default function Page() {
   const [session] = useState(getSession)
   const [rows, setRows] = useState<WikiSubscription[]>([])
+  const [preview, setPreview] = useState<Record<string, WatchMode>>({})
+  const modeOf = (row: WikiSubscription) => preview[row.page_id] ?? row.mode
+  const previewMode = (id: string, mode: WatchMode | null) => setPreview(previous => {
+    const next = { ...previous }
+    if (mode === null) delete next[id]
+    else next[id] = mode
+    return next
+  })
   const [cursor, setCursor] = useState<string | null>(null)
   const [more, setMore] = useState(true)
   const [busy, setBusy] = useState(true)
@@ -70,8 +78,8 @@ export default function Page() {
     {!session ? <div className={styles.empty}><FaIcon name={faLock} /><strong>请先登录</strong><p>登录后即可管理自己的 Wiki 订阅。</p></div> : <>
       <section className={styles.summary} aria-label="订阅概览">
         <div className={styles.summaryItem}><span>{more ? '已加载订阅' : '已订阅页面'}</span><strong>{(busy || error) && !rows.length ? '—' : rows.length}</strong></div>
-        <div className={styles.summaryItem}><span><FaIcon name="bell" /> 全部更新</span><strong>{(busy || error) && !rows.length ? '—' : rows.filter(row => row.mode === 'all').length}</strong></div>
-        <div className={styles.summaryItem}><span><FaIcon name="star" /> 重要更新</span><strong>{(busy || error) && !rows.length ? '—' : rows.filter(row => row.mode === 'important').length}</strong></div>
+        <div className={styles.summaryItem}><span><FaIcon name="bell" /> 全部更新</span><strong>{(busy || error) && !rows.length ? '—' : rows.filter(row => modeOf(row) === 'all').length}</strong></div>
+        <div className={styles.summaryItem}><span><FaIcon name="star" /> 重要更新</span><strong>{(busy || error) && !rows.length ? '—' : rows.filter(row => modeOf(row) === 'important').length}</strong></div>
       </section>
       <section className={styles.section} aria-label="订阅列表">
         <div className={styles.sectionHeader}><h3>关注的页面</h3><span>点击铃铛调整通知方式</span></div>
@@ -84,12 +92,12 @@ export default function Page() {
                 <span className={styles.pageInfo}><strong>{row.title}</strong><small>{row.slug === 'home' ? 'Wiki 首页' : row.slug.split('/').join(' / ')}</small></span>
               </Link>
               <div className={styles.modeCell}>
-                <span className={styles.modeLabel}>{row.mode === 'all' ? '全部更新' : '重要更新'}</span>
-                <WikiWatchSelect slug={row.slug} initialMode={row.mode} onChanged={mode => changeMode(row.page_id, mode)} />
+                <span className={styles.modeLabel}>{modeOf(row) === 'all' ? '全部更新' : modeOf(row) === 'important' ? '重要更新' : '未订阅'}</span>
+                <WikiWatchSelect slug={row.slug} initialMode={row.mode} onPreview={mode => previewMode(row.page_id, mode)} onChanged={mode => changeMode(row.page_id, mode)} />
               </div>
             </li>)}
           </ul>
-          <WikiActivityFooter busy={busy} error={error} more={more} count={rows.length} endText="已显示全部订阅"
+          <WikiActivityFooter busy={busy} error={error} more={more} count={rows.length}
             empty={more ? <><p>当前暂无已加载的订阅。</p><button className={styles.control} onClick={() => startLoad(cursor)}>加载更多</button></> : <><FaIcon name={faBellSlash} /><strong>尚未订阅任何页面</strong><p>在任意 Wiki 页面点击铃铛，即可关注它的更新。</p><Link href="/wiki/search">浏览 Wiki 页面 <FaIcon name={faArrowRight} /></Link></>}
             onMore={() => startLoad(cursor)} onRetry={() => startLoad(failedCursor)} />
         </div>

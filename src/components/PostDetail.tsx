@@ -45,14 +45,14 @@ export function VoteBar({ up, down, myVote, onVote, children }: {
         <div className={pd.voteBar}>
             <button
                 className={`${pd.voteIcon} ${myVote === 'up' ? pd.voteIconActiveUp : ''}`}
-                onClick={() => onVote('up')} title="赞"
+                onClick={() => onVote('up')} title="赞" aria-pressed={myVote === 'up'}
             >
                 <FaIcon name="thumbs-up" />
             </button>
             <span className={`${pd.voteCount} ${up > 0 ? pd.voteCountPositive : ''}`}>{up}</span>
             <button
                 className={`${pd.voteIcon} ${myVote === 'down' ? pd.voteIconActiveDown : ''}`}
-                onClick={() => onVote('down')} title="踩"
+                onClick={() => onVote('down')} title="踩" aria-pressed={myVote === 'down'}
             >
                 <FaIcon name="thumbs-down" />
             </button>

@@ -179,12 +179,18 @@ export default function TableOfContents({ headings, isEditing, onToggleEdit, bac
           {headings.map((h) => (
             <li key={h.id} className={h.level === 2 ? styles.h2 : styles.h3}>
               <a
-                href={`#${h.id}`}
+                href={`#${encodeURIComponent(h.id)}`}
                 className={activeId === h.id ? styles.active : undefined}
                 onClick={(e) => {
+                  // Keep native link behavior for opening a heading in a new tab.
+                  if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+                  const target = document.getElementById(h.id)
+                  if (!target) return
                   e.preventDefault()
-                  document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth' })
-                  history.pushState(null, '', `#${h.id}`)
+                  // A heading jump is a reading-position change, not a new page.
+                  // Preserve Next.js's existing history state and the previous page.
+                  history.replaceState(history.state, '', `#${encodeURIComponent(h.id)}`)
+                  target.scrollIntoView({ behavior: 'smooth' })
                   setActiveId(h.id)
                 }}
               >

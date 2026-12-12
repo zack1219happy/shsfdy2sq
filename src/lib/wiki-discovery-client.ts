@@ -1,5 +1,6 @@
 'use client'
 
+import { COMMUNITY_REQUEST_TIMEOUT_MS } from './network-policy'
 import { supabase } from './supabase'
 import { isOfflineConnection } from './offline'
 import type { WikiBacklink, WikiSearchResult } from './wiki-discovery'
@@ -13,7 +14,7 @@ async function run<T extends WikiBacklink>(operation:Operation,value:string,sign
   if(!isOfflineConnection() && Date.now() >= unavailableUntil) {
     try {
       const {data,error} = await supabase.functions.invoke('wiki-discovery',{
-        body:{version:1,operation,value},signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
+        body:{version:1,operation,value},signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(COMMUNITY_REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(COMMUNITY_REQUEST_TIMEOUT_MS),
       })
       if(error){
         const status=(error.context as Response | undefined)?.status
