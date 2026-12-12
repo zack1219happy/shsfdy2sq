@@ -71,7 +71,8 @@
 .modeCell button[data-mode]:hover, .modeCell button[data-mode][aria-expanded="true"] { background: var(--color-active-bg); border-color: color-mix(in srgb, var(--color-primary) 30%, var(--color-border)); }
 .filter { display: flex; align-items: center; gap: 8px; border: 1px solid var(--color-border); border-radius: var(--border-radius); padding: 0 10px; color: var(--color-text-muted); font-size: .8rem; min-height: 36px; }
 .filter select { background: var(--color-bg); border: 0; color: var(--color-text); font: inherit; font-size: .85rem; padding: 6px 0; outline: 0; }
-.activityGroups { display: grid; gap: 20px; }
+.activityGroups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.activityGroup { min-width: 0; }
 .dateHeading { display: flex; align-items: center; gap: 7px; font-size: .82rem; font-weight: 600; color: var(--color-text-muted); margin: 0 0 9px; }
 .dateHeading > span:last-child { margin-left: auto; font-weight: 400; color: var(--color-text-muted); }
 .activityRow { display: flex; align-items: flex-start; gap: 12px; padding: 12px 18px; min-width: 0; }

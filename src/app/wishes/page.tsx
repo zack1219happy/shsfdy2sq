@@ -123,13 +123,13 @@ function WishCard({ wish, onClick }: { wish: WishItem; onClick: () => void }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4, flexWrap: 'wrap' }}>
             <strong style={{ fontSize: '1rem', color: 'var(--color-text)' }}>
               #{String(wish.request_number).padStart(4, '0')}
             </strong>
             {wish.author_username && (
-              <span style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+              <span style={{ fontSize: '0.82rem', color: 'var(--color-text-secondary)', fontWeight: 500, minWidth: 0, maxWidth: '100%' }}>
                 <UserName username={wish.author_username} userId={wish.user_id} />
               </span>
             )}

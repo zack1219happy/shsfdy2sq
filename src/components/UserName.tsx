@@ -54,7 +54,7 @@ export function UserName({ username, userId, className, hideTags, link = true }:
   const nameEl = loadingName ? <span>加载中</span> : renderName(displayName, color, gradientClipSupported)
 
   const content = showTags ? (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+    <span className="userName-content">
       {nameEl}
       {/* 标签容器带稳定类名，供列表页手机端媒体查询隐藏 */}
       <span className="userName-tags">
@@ -66,7 +66,7 @@ export function UserName({ username, userId, className, hideTags, link = true }:
   )
 
   if (!link) {
-    return <span className={className}>{content}</span>
+    return <span className={['userName', className].filter(Boolean).join(' ')}>{content}</span>
   }
 
   // router.push 自动处理 basePath，不要加 BASE_PATH 前缀
@@ -89,7 +89,7 @@ export function UserName({ username, userId, className, hideTags, link = true }:
 
   return (
     <span
-      className={className}
+      className={['userName', className].filter(Boolean).join(' ')}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       role="link"
@@ -162,7 +162,9 @@ function TagBadge({ text, color }: { text: string; color?: string | null }) {
         padding: '0 6px',
         borderRadius: 999,
         lineHeight: '1.6',
-        whiteSpace: 'nowrap',
+        whiteSpace: 'normal',
+        overflowWrap: 'anywhere',
+        maxWidth: '100%',
         ...tagStyle,
       }}
     >

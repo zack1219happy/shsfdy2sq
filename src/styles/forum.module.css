@@ -2,6 +2,8 @@
    讨论区 (Forum) 样式
    ============================================ */
 .page {
+  width: 100%;
+  min-width: 0;
   max-width: 860px;
   margin: 0 auto;
   padding: 76px 24px 60px;
@@ -34,6 +36,8 @@
 
 
 .headerActions {
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -132,6 +136,7 @@
 
 
 .searchInput {
+  min-width: 0;
   flex: 1;
   border: none;
   background: none;
@@ -160,6 +165,8 @@
 
 
 .postCard {
+  min-width: 0;
+  max-width: 100%;
   display: block;
   padding: 16px 20px;
   border-radius: var(--border-radius);
@@ -213,6 +220,9 @@
 
 
 .postTitle {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 1.05rem;
   font-weight: 600;
   color: var(--color-text);
@@ -261,6 +271,9 @@
 
 
 .collectionLatestTitle {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   margin: -2px 0 9px;
   color: var(--color-text-secondary);
   font-size: 0.88rem;
@@ -287,6 +300,8 @@
 
 
 .collectionIntroTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--color-text);
   font-size: 1.05rem;
   font-weight: 600;
@@ -310,6 +325,9 @@
 
 .postMeta {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 12px;
   font-size: 0.82rem;
@@ -318,6 +336,9 @@
 
 
 .postAuthor {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-weight: 500;
   color: var(--color-text-secondary);
 }
@@ -978,4 +999,32 @@
   .postCardPinned :global(.userName-tags) {
     display: none;
   }
+}
+
+/* Long formulas and other indivisible Markdown content scroll locally, never
+   expand the document. Ordinary titles and metadata wrap normally. */
+.postTitle :global(.katex),
+.collectionLatestTitle :global(.katex) {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.postTitle pre, .collectionLatestTitle pre,
+.postTitle table, .collectionLatestTitle table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+@media (max-width: 768px) {
+  .page { padding-left: 16px; padding-right: 16px; }
+  .header h2 { min-width: 0; overflow-wrap: anywhere; }
+  .headerActions { justify-content: flex-start; }
+  .headerActions select { flex: 1 1 auto; }
+  .postCard { padding: 14px 14px; }
+  .postMeta { gap: 5px 10px; }
+  .searchBar { flex-wrap: wrap; }
+  .searchInput { flex: 1 1 120px; }
+  .searchCount { max-width: 100%; white-space: normal; }
 }

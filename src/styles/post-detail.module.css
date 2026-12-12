@@ -36,6 +36,9 @@
 
 
 .detailTitle {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 1.5rem;
   font-weight: 700;
   color: var(--color-text);
@@ -51,6 +54,8 @@
 
 
 .detailMeta {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -61,6 +66,9 @@
 
 
 .detailAuthor {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 
@@ -240,4 +248,20 @@ html[data-toc-visible="true"] .detailHeader {
   width: auto;
   margin-right: calc(-1 * (var(--toc-actual-width, 240px) + 48px));
   padding-right: calc(var(--toc-actual-width, 240px) + 48px);
+}
+
+/* Preserve readable title content in narrow detail headers. */
+.detailTitleRow > :first-child { flex: 1; min-width: 0; }
+.detailTitleRow > :last-child:not(:first-child) { flex-shrink: 0; }
+.detailTitle :global(.katex) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+}
+.detailTitle pre, .detailTitle table { display: block; max-width: 100%; overflow-x: auto; }
+@media (max-width: 768px) {
+  .detailHeaderInner { padding-left: 16px; padding-right: 16px; }
+  .detailTitleRow { gap: 6px; }
 }

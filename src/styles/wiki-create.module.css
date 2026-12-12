@@ -51,14 +51,17 @@
 }
 
 .pathPrefix {
+  overflow-wrap: anywhere;
+  min-width: 0;
   font-size: 0.9rem;
   color: var(--color-text-light);
-  white-space: nowrap;
+  white-space: normal;
   padding: 8px 0;
   font-family: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', monospace;
 }
 
 .slugInput {
+  min-width: 0;
   flex: 1;
   padding: 10px 14px;
   border: 1px solid var(--color-border);
@@ -173,6 +176,8 @@
 }
 
 .pathPreviewSlug {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--color-primary);
   font-weight: 600;
   font-family: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', monospace;
@@ -245,4 +250,11 @@
   color: var(--color-text-light);
   margin-bottom: 24px;
   line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .createPage { padding-left: 16px; padding-right: 16px; }
+  .pathRow { flex-wrap: wrap; }
+  .slugInput { flex: 1 1 120px; }
+  .folderDropdown { left: auto; right: 0; width: min(240px, calc(100vw - 32px)); min-width: 0; overflow-wrap: anywhere; }
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { getSession, canDeleteComment } from '@/lib/auth'
 import type { CommentSource, UnifiedComment } from '@/lib/api/comments'
@@ -136,7 +136,7 @@ export default function CommentSection({
   )
 
   const handleReplyClick = useCallback((id: string, author: string, authorId?: string) => {
-    setReplyTarget((prev) => (prev?.id === id ? null : { id, author, authorId }))
+    setReplyTarget({ id, author, authorId })
   }, [])
 
   // ---- 评论树 ----
@@ -319,6 +319,12 @@ function CommentForm({
   replyTarget: { id: string; author: string; authorId?: string } | null
   onClearReply: () => void
 }) {
+  const formRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!replyTarget) return
+    const frame = requestAnimationFrame(() => formRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' }))
+    return () => cancelAnimationFrame(frame)
+  }, [replyTarget])
   const [content, setContent] = useState('')
   const [editorOpen,setEditorOpen] = useState(false)
   if (replyTarget && !editorOpen) setEditorOpen(true)
@@ -339,7 +345,7 @@ function CommentForm({
   }
 
   return (
-    <div className={commentStyles.form}>
+    <div ref={formRef} className={commentStyles.form}>
       {replyTarget && (
         <div className={commentStyles.replyTag}>
           <span>
@@ -393,10 +399,7 @@ const CommentCard = forwardRef<HTMLDivElement, {
     <div ref={ref} className={commentStyles.comment} id={`comment-${comment.id}`}>
       <div
         className={commentStyles.commentMeta}
-        role="button"
-        tabIndex={0}
         onClick={() => onReply(comment.id, comment.author, comment.authorId)}
-        onKeyDown={(e) => { if (e.key === 'Enter') onReply(comment.id, comment.author, comment.authorId) }}
         style={{ cursor: 'pointer' }}
       >
         <UserName username={comment.author} userId={comment.authorId} className={commentStyles.commentAuthor} />
@@ -448,10 +451,7 @@ const UnifiedReply = forwardRef<HTMLDivElement, {
     <div ref={ref} className={commentStyles.unifiedReply} id={`comment-${comment.id}`}>
       <div
         className={commentStyles.replyMeta}
-        role="button"
-        tabIndex={0}
         onClick={() => onReply(comment.id, comment.author, comment.authorId)}
-        onKeyDown={(e) => { if (e.key === 'Enter') onReply(comment.id, comment.author, comment.authorId) }}
         style={{ cursor: 'pointer' }}
       >
         <UserName username={comment.author} userId={comment.authorId} className={commentStyles.replyAuthor} />

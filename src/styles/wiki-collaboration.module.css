@@ -2,10 +2,10 @@
 .header{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:12px;margin-bottom:20px}
 .header h2{margin:0}
 .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.list{display:grid;gap:0}
+.list{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
 .row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--color-border);flex-wrap:wrap}
 .meta{font-size:.85rem;color:var(--color-text-light);line-height:1.6;overflow-wrap:anywhere}
-.rowMain{flex:1;min-width:150px;overflow-wrap:anywhere}
+.rowMain{flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
 .error{color:var(--color-danger,#dc2626);font-size:.9rem;overflow-wrap:anywhere}
 .watch{position:relative;display:inline-flex;align-items:center;flex-shrink:0}
 .watchTrigger{position:relative}

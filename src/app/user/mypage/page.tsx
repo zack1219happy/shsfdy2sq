@@ -313,7 +313,7 @@ function UserMypage() {
                             <TabBtn tab="articles" label="文章"   activeTab={activeTab} onSelect={handleTabSelect} />
                             <TabBtn tab="follows" label="关注"    activeTab={activeTab} onSelect={handleTabSelect} />
                             <TabBtn tab="packs" label="表情包"  activeTab={activeTab} onSelect={handleTabSelect} />
-                            <button className={styles.tabBtn} onClick={()=>router.push("/wiki/changes?author="+encodeURIComponent(profile.id))}>Wiki 贡献</button>
+                            <button type="button" className={styles.tab} onClick={() => router.push("/wiki/changes?author=" + encodeURIComponent(profile.id))}>Wiki 贡献</button>
                         </div>
                         {stats && (
                             <div className={styles.barStatsWrap}>

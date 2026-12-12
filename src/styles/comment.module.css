@@ -402,6 +402,12 @@
     margin-bottom: 14px;
   }
 
+  /* 手机上用户名不跳转；点击用户名仍由评论元信息栏处理回复。 */
+  .commentMeta :global(.userName),
+  .replyMeta :global(.userName) {
+    pointer-events: none;
+  }
+
   .form {
     gap: 8px;
     margin-bottom: 24px;
@@ -437,3 +443,10 @@
 
 .editorActivate { display: block; width: 100%; min-height: 76px; padding: 14px; border: 0; background: transparent; color: var(--color-text-light); text-align: left; font: inherit; cursor: text; }
 .editorActivate:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+
+/* 评论头部允许在窄屏换行，避免用户名与时间互相挤压。 */
+.form { scroll-margin-top: 64px; min-width: 0; }
+.commentMeta, .replyMeta { flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.replyMeta .replyAuthor, .replyMeta .replyTarget { white-space: normal; overflow-wrap: anywhere; }
+.replyTag { max-width: 100%; overflow-wrap: anywhere; }
+.replyTag > span { min-width: 0; }

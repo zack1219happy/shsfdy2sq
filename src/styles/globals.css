@@ -647,3 +647,9 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
   gap: .25rem;
 }
 .code-download-btn { padding-inline: .4rem; }
+
+/* Shared usernames and decorations must fit their parent flex/grid item. */
+.userName { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.userName-content { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.userName-content > *, .userName-tags { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.userName-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
