@@ -31,7 +31,7 @@ test('Chromium through real embedded WebView backend and native bridge script',{
   assert.equal(unauthorized,403)
   await page.goto(info.origin+'/wiki/history/?slug=fixture-wiki')
   await page.getByRole('heading',{name:'版本历史',exact:true}).waitFor({timeout:20000})
-  await page.getByText('暂无版本记录',{exact:true}).waitFor({timeout:20000})
+  await page.getByText('暂无历史记录',{exact:true}).waitFor({timeout:20000})
   assert.equal(await page.getByRole('button',{name:'提交回退申请',exact:true}).count(),0)
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2))
   assert.deepEqual(errors,[])

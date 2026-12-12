@@ -8,17 +8,18 @@ const slug='history-fixture', now='2026-12-11T12:00:00Z'
 const user={id:uid,username:'测试用户',name:'测试',student_id:'mock',role:'super_admin',banned_until:null}
 const common={page_id:pageId,slug,title:'测试 Wiki',author_id:uid,author_username:user.username,reviewer_id:uid,reviewer_username:user.username,reason:null,restored_from:null,important:true,published_at:now}
 const versions=Array.from({length:35},(_,i)=>({...common,revision:35-i,kind:i===34?'baseline':'edit',content:i===34?'原始正文':'第 '+(35-i)+' 版正文',frontmatter:i===34?{custom:{keep:true}}:{icon:'book',aliases:['测试别名'],redirects:['old/history-fixture'],custom:{keep:true}}}))
+versions.push({...common,revision:-1,kind:'baseline',important:false,content:'旧审核通过的补录正文',reason:'历史补录：旧审核记录',frontmatter:{}})
 const wiki={slug,title:common.title,content:versions[0].content,frontmatter:versions[0].frontmatter,revision:35,updated_at:now,updated_by:uid}
 const snapshot={version:1,syncedAt:now,users:[user],profiles:[],posts:[],articles:[],wiki:[wiki],wikiVersions:versions,wishes:[],comments:[],categories:[],tags:[],collections:[],emojiLibraries:[],wikiAssets:[],benben:[],agreements:[]}
 const wait={timeout:20000}
 async function withBrowser(run){
- const server=createServer(path.resolve(__dirname,'../out'))
- const port=await listen(server,19531),base='http://localhost:'+port
+ const server=process.env.COMMUNITY_TEST_BASE_URL?null:createServer(path.resolve(__dirname,'../out'))
+ const base=process.env.COMMUNITY_TEST_BASE_URL||'http://localhost:'+await listen(server,19531)
  let browser
  try{
   browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROME||'/home/irade/.cache/ms-playwright/chromium-1228/chrome-linux/chrome',headless:true,args:['--no-sandbox']})
   await run(browser,base)
- }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve))}
+ }finally{if(browser)await browser.close();if(server)await new Promise(resolve=>server.close(resolve))}
 }
 test('Chromium：未登录离线展示，重定向、版本分页、比较、最近更改与只读边界',async()=>withBrowser(async(browser,base)=>{
  const ctx=await browser.newContext({viewport:{width:1280,height:850}})
@@ -38,8 +39,14 @@ test('Chromium：未登录离线展示，重定向、版本分页、比较、最
  await page.getByRole('link',{name:'#1 · 测试 Wiki',exact:true}).click()
  await page.getByRole('heading',{name:'版本 #1 · 测试 Wiki',exact:true}).waitFor(wait)
  assert.equal(await page.getByRole('button',{name:'提交回退申请',exact:true}).count(),0)
- await page.getByLabel('比较起始版本').fill('1')
- await page.getByLabel('比较目标版本').fill('35')
+ await page.getByRole('link',{name:'历史补录 1 · 测试 Wiki',exact:true}).click()
+ await page.getByText('旧审核通过的补录正文',{exact:true}).waitFor(wait)
+ assert.equal(await page.getByRole('button',{name:'恢复此版本',exact:true}).count(),0)
+ await page.goto(base+'/wiki/history/?slug='+slug+'&version=-1')
+ await page.getByText('旧审核通过的补录正文',{exact:true}).waitFor(wait)
+ await page.getByRole('button',{name:'加载更多',exact:true}).click()
+ await page.getByLabel('比较起始版本').selectOption('1')
+ await page.getByLabel('比较目标版本').selectOption('35')
  await page.getByRole('button',{name:'比较版本',exact:true}).click()
  await page.getByRole('heading',{name:'#1 → #35 差异',exact:true}).waitFor(wait)
  assert.ok(await page.getByText('−原始正文',{exact:true}).isVisible())
@@ -67,7 +74,7 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
   localStorage.setItem('sb-iiiyoafpzfqxpaqheojg-auth-token',JSON.stringify({access_token:jwt,refresh_token:'fixture',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,token_type:'bearer',user:{id:uid,aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:new Date().toISOString()}}))
  },{uid,user,jwt})
  const writes=[];let mode='none',reviewed=false
- const detail={id:requestId,slug,page_title:wiki.title,title:versions.at(-1).title,content:versions.at(-1).content,frontmatter:versions.at(-1).frontmatter,author_id:uid,author_username:user.username,author_name:user.name,status:'pending',base_revision:35,current_revision:35,current_title:wiki.title,current_content:wiki.content,current_frontmatter:wiki.frontmatter,created_at:now,is_conflict:false,restore_version:1,change_reason:'恢复原始记录'}
+ const detail={id:requestId,slug,page_title:wiki.title,title:versions.find(v=>v.revision===1).title,content:versions.find(v=>v.revision===1).content,frontmatter:versions.find(v=>v.revision===1).frontmatter,author_id:uid,author_username:user.username,author_name:user.name,status:'pending',base_revision:35,current_revision:35,current_title:wiki.title,current_content:wiki.content,current_frontmatter:wiki.frontmatter,created_at:now,is_conflict:false,restore_version:1,change_reason:'恢复原始记录'}
  await ctx.route('**/*',async r=>{
   const url=new URL(r.request().url())
   if(url.origin===base)return r.continue()
@@ -86,7 +93,7 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
    case 'get_all_wiki_pages':case 'get_all_wiki_page_contents':data=[wiki];break
    case 'get_user_pending_revision_v2':data=[];break
    case 'get_wiki_versions':data=versions.filter(v=>p.p_before==null||v.revision<p.p_before).slice(0,p.p_limit||30);break
-   case 'get_wiki_version':data=versions.filter(v=>v.revision===p.p_revision);break
+   case 'get_wiki_version':if(p.p_revision===34)await new Promise(resolve=>setTimeout(resolve,450));data=versions.filter(v=>v.revision===p.p_revision);break
    case 'get_wiki_subscriptions':data=mode==='none'?[]:[{page_id:pageId,slug,title:wiki.title,mode}];break
    case 'set_wiki_subscription':mode=p.p_mode;writes.push([rpc,p]);data=mode;break
    case 'submit_wiki_revision':case 'submit_wiki_rollback':case 'submit_wiki_page_request':writes.push([rpc,p]);data=requestId;break
@@ -100,9 +107,23 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
  const page=await ctx.newPage()
  page.on('dialog',d=>d.accept())
  await page.goto(base+'/wiki/edit/?slug='+slug)
- const icon=page.getByLabel('页面图标')
+ const icon=page.getByRole('button',{name:'页面图标',exact:true})
  await icon.waitFor(wait)
- assert.equal(await icon.inputValue(),'book')
+ assert.equal(await icon.getAttribute('data-value'),'book')
+ for(const [width,height] of [[1280,550],[390,650],[320,360]]){
+  await page.setViewportSize({width,height})
+  await icon.click()
+  const picker=page.getByRole('dialog',{name:'选择页面图标'})
+  await picker.waitFor(wait)
+  await picker.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))))
+  const box=await picker.boundingBox()
+  assert.ok(box.y>=23 && box.y+box.height<=height-23 && box.x>=15 && box.x+box.width<=width-15,JSON.stringify({width,height,box}))
+  await picker.getByRole('button',{name:'首页',exact:true}).scrollIntoViewIfNeeded()
+  await page.keyboard.press('Escape')
+  await picker.waitFor({state:'hidden',timeout:20000})
+  assert.equal(await icon.getAttribute('data-value'),'book')
+ }
+ await page.setViewportSize({width:1280,height:850})
  // The formatter is opt-in, previews current source, and is one undoable transaction.
  const editor=page.locator('.cm-content').first()
  await editor.waitFor(wait)
@@ -149,8 +170,9 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
  await page.waitForFunction(()=>document.querySelector('[aria-label="Wiki 页面订阅"]')?.dataset.mode==='important')
  assert.equal(writes.find(([n])=>n==='set_wiki_subscription')[1].p_mode,'important')
  await page.goto(base+'/wiki/edit/?slug='+slug)
- await page.getByLabel('页面图标').waitFor(wait)
- await page.getByLabel('页面图标').selectOption('star')
+ await page.getByRole('button',{name:'页面图标',exact:true}).waitFor(wait)
+ await page.getByRole('button',{name:'页面图标',exact:true}).click()
+ await page.getByRole('dialog',{name:'选择页面图标'}).getByRole('button',{name:'星标',exact:true}).click()
  await page.getByText('别名与重定向',{exact:true}).click()
  await page.getByLabel('名称别名（每行一个）').fill('新别名')
  await page.getByRole('button',{name:'提交审核',exact:true}).click(wait)
@@ -160,15 +182,33 @@ test('Chromium：模拟普通在线 RPC，编辑属性、订阅、回退审核�
  await page.getByPlaceholder('校园/花草/页面名').fill('new-history-fixture')
  await page.getByPlaceholder('如：月季图鉴').fill('新 Wiki')
  await page.locator('.cm-content').first().fill('新建正文')
- await page.getByLabel('页面图标').selectOption('book')
+ await page.getByRole('button',{name:'页面图标',exact:true}).click()
+ await page.getByRole('dialog',{name:'选择页面图标'}).getByRole('button',{name:'书籍',exact:true}).click()
  await page.getByText('别名与重定向',{exact:true}).click()
  await page.getByLabel('名称别名（每行一个）').fill('新页面别名')
  await page.getByLabel('重定向路径（每行一个）').fill('old/new-history-fixture')
  await page.getByRole('button',{name:'提交审核',exact:true}).click(wait)
  await page.getByText('请求已提交',{exact:true}).waitFor(wait)
  assert.deepEqual(writes.find(([n])=>n==='submit_wiki_page_request')[1].p_frontmatter,{icon:'book',aliases:['新页面别名'],redirects:['old/new-history-fixture']})
+ await page.goto(base+'/wiki/history/?slug='+slug)
+ await page.getByRole('heading',{name:'版本 #35 · 测试 Wiki',exact:true}).waitFor(wait)
+ await page.getByRole('link',{name:'#34 · 测试 Wiki',exact:true}).click()
+ await page.getByRole('link',{name:'#33 · 测试 Wiki',exact:true}).click()
+ await page.getByRole('heading',{name:'版本 #33 · 测试 Wiki',exact:true}).waitFor(wait)
+ await page.waitForTimeout(550)
+ assert.ok(await page.getByRole('heading',{name:'版本 #33 · 测试 Wiki',exact:true}).isVisible(),'a slow response must not overwrite the last selection')
+ await page.emulateMedia({reducedMotion:'reduce'})
+ await page.getByRole('link',{name:'#32 · 测试 Wiki',exact:true}).click()
+ const intro=page.locator('[class*="wiki-history-module"][class*="detailIntro"]')
+ await page.getByRole('heading',{name:'版本 #32 · 测试 Wiki',exact:true}).waitFor(wait)
+ assert.equal(await intro.evaluate(el=>getComputedStyle(el).animationName),'none')
+ await page.emulateMedia({reducedMotion:'no-preference'})
+ await page.goto(base+'/wiki/history/?slug='+slug+'&version=-1')
+ await page.getByText('旧审核通过的补录正文',{exact:true}).waitFor(wait)
+ assert.equal(await page.getByRole('button',{name:'恢复此版本',exact:true}).count(),0)
  await page.goto(base+'/wiki/history/?slug='+slug+'&version=1')
  await page.getByRole('heading',{name:'版本 #1 · 测试 Wiki',exact:true}).waitFor(wait)
+ await page.getByRole('button',{name:'恢复此版本',exact:true}).click()
  await page.getByLabel('回退原因').fill('恢复原始记录')
  await page.getByRole('button',{name:'提交回退申请',exact:true}).click(wait)
  await page.waitForFunction(()=>document.body.innerText.includes('已提交回退申请'))

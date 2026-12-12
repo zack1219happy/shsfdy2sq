@@ -31,6 +31,8 @@ interface CommentSectionProps {
   hideTitle?: boolean
   /** 嵌入宿主卡片时去掉评论区自身的上边距和分隔线 */
   embedded?: boolean
+  /** 仅展示已经同步的公开评论，不提供写操作。 */
+  readOnly?: boolean
   /**
    * 锚点重扫信号：该值变化时组件重新解析 URL 的 ?comment= 参数。
    * 同页导航（如 mypage 切换用户）时由宿主传入以触发重滚。
@@ -44,6 +46,7 @@ export default function CommentSection({
   title,
   hideTitle,
   embedded,
+  readOnly = false,
   scrollKey = 0,
 }: CommentSectionProps) {
   const [comments, setComments] = useState<UnifiedComment[]>([])
@@ -129,10 +132,10 @@ export default function CommentSection({
 
   // 删除权：作者本人 / 管理员；留言板额外允许主页主人
   const canDelete = useCallback(
-    (authorId?: string) =>
+    (authorId?: string) => !readOnly && (
       canDeleteComment(session, authorId) ||
-      (source === 'user_page' && session?.userId === targetId),
-    [session, source, targetId],
+      (source === 'user_page' && session?.userId === targetId)),
+    [session, source, targetId, readOnly],
   )
 
   const handleReplyClick = useCallback((id: string, author: string, authorId?: string) => {
@@ -165,16 +168,16 @@ export default function CommentSection({
         </button>
       </div>
 
-      <CommentForm
+      {!readOnly && <CommentForm
         onSubmit={handleSubmit}
         replyTarget={replyTarget}
         onClearReply={() => setReplyTarget(null)}
-      />
+      />}
 
       {loading && <p className={commentStyles.loading}>加载评论中…</p>}
       {error && <p className={commentStyles.error}>❌ {error}</p>}
       {!loading && !error && comments.length === 0 && (
-        <p className={commentStyles.empty}>暂无评论，来写第一条吧 ✏️</p>
+        <p className={commentStyles.empty}>{readOnly ? '暂无评论' : '暂无评论，来写第一条吧 ✏️'}</p>
       )}
 
       {!loading && !error && commentTree.topLevel.length > 0 && (
@@ -186,7 +189,7 @@ export default function CommentSection({
                 <CommentCard
                   ref={top.id === anchor.id ? anchorRef : undefined}
                   comment={top}
-                  onReply={handleReplyClick}
+                  onReply={readOnly ? undefined : handleReplyClick}
                   canDelete={canDelete(top.authorId)}
                   onDelete={handleDelete}
                 />
@@ -199,7 +202,7 @@ export default function CommentSection({
                         comment={r.comment}
                         parentAuthor={r.parentAuthor}
                         parentAuthorId={r.parentAuthorId}
-                        onReply={handleReplyClick}
+                        onReply={readOnly ? undefined : handleReplyClick}
                         canDelete={canDelete(r.comment.authorId)}
                         onDelete={handleDelete}
                       />
@@ -379,7 +382,7 @@ function CommentForm({
 
 const CommentCard = forwardRef<HTMLDivElement, {
   comment: UnifiedComment
-  onReply: (id: string, author: string, authorId?: string) => void
+  onReply?: (id: string, author: string, authorId?: string) => void
   canDelete: boolean
   onDelete: (id: string) => void
 }>(function CommentCard({ comment, onReply, canDelete, onDelete }, ref) {
@@ -399,8 +402,8 @@ const CommentCard = forwardRef<HTMLDivElement, {
     <div ref={ref} className={commentStyles.comment} id={`comment-${comment.id}`}>
       <div
         className={commentStyles.commentMeta}
-        onClick={() => onReply(comment.id, comment.author, comment.authorId)}
-        style={{ cursor: 'pointer' }}
+        onClick={onReply ? () => onReply(comment.id, comment.author, comment.authorId) : undefined}
+        style={onReply ? { cursor: 'pointer' } : undefined}
       >
         <UserName username={comment.author} userId={comment.authorId} className={commentStyles.commentAuthor} />
         {canDelete && (
@@ -429,7 +432,7 @@ const UnifiedReply = forwardRef<HTMLDivElement, {
   comment: UnifiedComment
   parentAuthor?: string
   parentAuthorId?: string
-  onReply: (id: string, author: string, authorId?: string) => void
+  onReply?: (id: string, author: string, authorId?: string) => void
   canDelete: boolean
   onDelete: (id: string) => void
 }>(function UnifiedReply({ comment, parentAuthor, parentAuthorId, onReply, canDelete, onDelete }, ref) {
@@ -451,8 +454,8 @@ const UnifiedReply = forwardRef<HTMLDivElement, {
     <div ref={ref} className={commentStyles.unifiedReply} id={`comment-${comment.id}`}>
       <div
         className={commentStyles.replyMeta}
-        onClick={() => onReply(comment.id, comment.author, comment.authorId)}
-        style={{ cursor: 'pointer' }}
+        onClick={onReply ? () => onReply(comment.id, comment.author, comment.authorId) : undefined}
+        style={onReply ? { cursor: 'pointer' } : undefined}
       >
         <UserName username={comment.author} userId={comment.authorId} className={commentStyles.replyAuthor} />
         <span className={commentStyles.replyVerb}> 回复 </span>

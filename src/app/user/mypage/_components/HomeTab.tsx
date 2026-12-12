@@ -18,9 +18,10 @@ const MarkdownEditor = dynamic(
 
 /** "用户主页" tab 内容 */
 export function HomeTab({
-    isSelf, isMutual, profile, dailyPoints, privacy, onTogglePrivacy, stats, commentAnchorKey,
+    isSelf, isMutual, profile, dailyPoints, privacy, onTogglePrivacy, stats, commentAnchorKey, readOnly = false,
 }: {
     isSelf: boolean
+    readOnly?: boolean
     isMutual: boolean
     profile: UserProfile
     dailyPoints: DailyPoints[]
@@ -32,7 +33,7 @@ export function HomeTab({
 }) {
     return (
         <div className={styles.tabContent}>
-            {stats && (
+            {!readOnly && stats && (
                 <div className={styles.homeStatsWrap}>
                     <StatsStrip
                         stats={stats}
@@ -43,14 +44,14 @@ export function HomeTab({
                     />
                 </div>
             )}
-            <HeatmapWidget
+            {!readOnly && <HeatmapWidget
                 dailyPoints={dailyPoints}
                 isSelf={isSelf}
                 isMutual={isMutual}
                 visibility={privacy.heatmap}
                 onToggleVisibility={isSelf ? () => onTogglePrivacy('heatmap') : undefined}
-            />
-            <BioSection isSelf={isSelf} bio={profile.bio} />
+            />}
+            <BioSection isSelf={isSelf && !readOnly} bio={profile.bio} />
 
             <section className={styles.card}>
                 <CommentSection
@@ -58,6 +59,7 @@ export function HomeTab({
                     targetId={profile.id}
                     title="留言板"
                     embedded
+                    readOnly={readOnly}
                     scrollKey={commentAnchorKey}
                 />
             </section>

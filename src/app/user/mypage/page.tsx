@@ -1,10 +1,11 @@
 'use client'
 
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
 import WikiContent from '@/components/WikiContent'
 import { getSession } from '@/lib/auth'
+import { isOfflineConnection } from '@/lib/offline'
 import { getPinyinInitials, loadPinyinInitialsFromDB } from '@/lib/people'
 import { supabase } from '@/lib/supabase'
 import { communityUsers, isGhostUser } from '@/lib/ghost-users'
@@ -36,7 +37,18 @@ export default function UserMypagePage() {
     )
 }
 
+function subscribeConnection(notify: () => void) {
+    window.addEventListener('online', notify)
+    window.addEventListener('offline', notify)
+    return () => { window.removeEventListener('online', notify); window.removeEventListener('offline', notify) }
+}
+
 function UserMypage() {
+    const offline = useSyncExternalStore(subscribeConnection, isOfflineConnection, () => false)
+    return <UserMypageContent key={offline ? 'offline' : 'online'} offline={offline} />
+}
+
+function UserMypageContent({ offline }: { offline: boolean }) {
     const router = useRouter()
     const searchParams = useSearchParams()
     const [session] = useState<UserSession | null>(getSession())
@@ -78,9 +90,9 @@ function UserMypage() {
 
     // 初始化 session
     useEffect(() => {
-        if (!session) { router.push('/'); return }
+        if (!session && !offline) { router.push('/'); return }
         loadPinyinInitialsFromDB()
-    }, [router, session])
+    }, [router, session, offline])
 
     const loadProfileData = useCallback(async (username: string) => {
         const requestId = profileRequestIdRef.current + 1
@@ -107,6 +119,7 @@ function UserMypage() {
             ])
 
             if (profileRequestIdRef.current !== requestId) return
+            if (profileRes.error) throw profileRes.error
             const p = (profileRes.data as UserProfile | null) ?? null
             if (!p || (isGhostUser(p.id) && session?.userId !== p.id)) { setError('用户不存在'); setLoading(false); loadedUserRef.current = ''; return }
             setProfile(p)
@@ -118,6 +131,16 @@ function UserMypage() {
                 follows: p.privacy_follows,
             })
             setInitials(getPinyinInitials(p.name ?? ''))
+
+            // Public snapshot already contains the profile and content. Following,
+            // identity-dependent statistics and heatmap are intentionally online-only.
+            if (offline) {
+                setFollowState('none')
+                setStats(null)
+                setDailyPoints([])
+                setLoading(false)
+                return
+            }
 
             // Check mutual-follow state before requesting privacy-controlled data.
             const { data: followData } = await supabase.rpc('get_follow_state', { p_target_username: p.username })
@@ -159,12 +182,12 @@ function UserMypage() {
             setError(e instanceof Error ? e.message : '加载失败')
         }
         if (profileRequestIdRef.current === requestId) setLoading(false)
-    }, [session])
+    }, [session, offline])
 
     // URL 或 session 变化 → 加载数据
     useEffect(() => {
-        if (!session) return
-        const username = urlUser || session.username
+        if (!session && !offline) return
+        const username = urlUser || session?.username
         if (!username) return
         if (loadedUserRef.current === username) return
         loadedUserRef.current = username
@@ -182,7 +205,7 @@ function UserMypage() {
         setError('')
 
         loadProfileData(username)
-    }, [urlUser, session, loadProfileData])
+    }, [urlUser, session, offline, loadProfileData])
 
     const loadPosts = useCallback(async (username: string, offset = 0) => {
         const requestKey = loadedUserRef.current
@@ -223,9 +246,10 @@ function UserMypage() {
 
     // tab 切换时加载对应数据
     const handleTabSelect = useCallback((tab: Tab) => {
+        if (offline && (tab === 'follows' || tab === 'packs')) return
         setActiveTab(tab)
         if (!profile) return
-        const viewerIsSelf = session?.userId === profile.id
+        const viewerIsSelf = !offline && session?.userId === profile.id
         const visibility = tab === 'posts' || tab === 'benben' ? privacy.posts : tab === 'articles' ? privacy.articles : privacy.follows
         if ((tab === 'posts' || tab === 'benben' || tab === 'articles' || tab === 'follows') &&
             !canViewPrivacy(visibility, viewerIsSelf, followState === 'mutual')) {
@@ -250,7 +274,7 @@ function UserMypage() {
             return Promise.resolve()
         })()
         p?.catch(() => setError('加载失败，请重试')).finally(() => setTabLoading(false))
-    }, [profile, session, privacy, followState, posts.length, benben.length, articles.length, following.length, followers.length, loadPosts, loadBenben, loadArticles, loadFollows])
+    }, [profile, session, offline, privacy, followState, posts.length, benben.length, articles.length, following.length, followers.length, loadPosts, loadBenben, loadArticles, loadFollows])
 
     const privacyPending = useRef(new Set<keyof PrivacySettings>())
     const togglePrivacy = useCallback(async (section: keyof PrivacySettings) => {
@@ -280,13 +304,15 @@ function UserMypage() {
         }
     }, [profile, followState])
 
-    if (!session) return null
-    const targetKey = urlUser || session.username
-    const isSelf = !!profile && session.userId === profile.id
+    if (!session && !offline) return null
+    const targetKey = urlUser || session?.username
+    const isSelf = !offline && !!profile && session?.userId === profile.id
 
     return (
         <div className={styles.page}>
-            {loading && !profile ? (
+            {!targetKey && offline ? (
+                <div className={styles.placeholderTab}><p className={styles.placeholderText}>离线展示没有登录身份，请从社区内容中的用户名进入用户主页。</p></div>
+            ) : loading && !profile ? (
                 <div className={styles.loadingState}>
                     <FaIcon name="spinner" spin /> 加载中…
                 </div>
@@ -299,6 +325,7 @@ function UserMypage() {
                 <>
                     <HeaderBar
                         profile={profile}
+                        readOnly={offline}
                         initials={initials}
                         isSelf={isSelf}
                         followState={followState}
@@ -311,8 +338,8 @@ function UserMypage() {
                             <TabBtn tab="posts"   label="帖子"     activeTab={activeTab} onSelect={handleTabSelect} />
                             <TabBtn tab="benben" label="犇犇" activeTab={activeTab} onSelect={handleTabSelect} />
                             <TabBtn tab="articles" label="文章"   activeTab={activeTab} onSelect={handleTabSelect} />
-                            <TabBtn tab="follows" label="关注"    activeTab={activeTab} onSelect={handleTabSelect} />
-                            <TabBtn tab="packs" label="表情包"  activeTab={activeTab} onSelect={handleTabSelect} />
+                            {!offline && <TabBtn tab="follows" label="关注" activeTab={activeTab} onSelect={handleTabSelect} />}
+                            {!offline && <TabBtn tab="packs" label="表情包" activeTab={activeTab} onSelect={handleTabSelect} />}
                             <button type="button" className={styles.tab} onClick={() => router.push("/wiki/changes?author=" + encodeURIComponent(profile.id))}>Wiki 贡献</button>
                         </div>
                         {stats && (
@@ -333,6 +360,7 @@ function UserMypage() {
                             isSelf={isSelf}
                             isMutual={followState === 'mutual'}
                             profile={profile}
+                            readOnly={offline}
                             dailyPoints={dailyPoints}
                             privacy={privacy}
                             onTogglePrivacy={togglePrivacy}

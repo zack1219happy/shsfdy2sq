@@ -14,9 +14,10 @@ import styles from '@/styles/mypage.module.css'
 
 /** 灰色衬底头部：用户名 + 座右铭（可编辑）+ 私信/关注按钮 */
 export function HeaderBar({
-    profile, initials, isSelf, followState, onFollowToggle,
+    profile, initials, isSelf, followState, onFollowToggle, readOnly = false,
 }: {
     profile: UserProfile
+    readOnly?: boolean
     initials: string
     isSelf: boolean
     followState: FollowState
@@ -115,7 +116,7 @@ export function HeaderBar({
                                 <span className={styles.mottoText}>
                                     {motto || '还没有座右铭'}
                                 </span>
-                                {isSelf && (
+                                {!readOnly && isSelf && (
                                     <button className={styles.mottoEditBtn} onClick={handleStartEdit} title="编辑座右铭">
                                         <FaIcon name="pen" />
                                     </button>
@@ -127,11 +128,11 @@ export function HeaderBar({
 
                 <div className={styles.headerRight}>
                     {/* 私信：仅查看他人主页时显示 */}
-                    {!isSelf && (
+                    {!readOnly && !isSelf && (
                         <DmButton targetUserId={profile.id} router={router} />
                     )}
                     {/* 关注/取消关注：仅查看他人主页时显示 */}
-                    {!isSelf && (
+                    {!readOnly && !isSelf && (
                         <button
                             className={`${styles.actionBtn} ${
                                 followState === 'none' ? styles.followBtn : styles.followBtnActive

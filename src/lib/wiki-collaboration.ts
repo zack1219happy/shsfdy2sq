@@ -49,6 +49,9 @@ export async function rollbackVersion(slug:string,revision:number,reason:string,
   if(direct && typeof window!=='undefined')window.dispatchEvent(new Event(WIKI_NAV_UPDATED))
   return id
 }
+export function wikiVersionLabel(revision:number) {
+  return revision < 0 ? '历史补录 '+Math.abs(revision) : '#'+revision
+}
 export function wikiHistoryHref(slug:string,revision?:number){
   return '/wiki/history?slug='+encodeURIComponent(slug)+(revision===undefined?'':'&version='+revision)
 }
