@@ -76,6 +76,12 @@ jobs:
           go-version-file: desktop-webview/go.mod
           cache-dependency-path: desktop-webview/go.sum
 
+      - name: Install Windows resource compiler
+        if: matrix.platform == 'webview'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils-mingw-w64-x86-64
+
       - name: Prepare community application icon
         if: matrix.platform != 'webview'
         run: node build_scripts/prepare-app-icon.js

@@ -105,11 +105,15 @@ func run() error {
 	if e = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disk-cache-dir=\""+cache+"\" --disable-gpu-shader-disk-cache"); e != nil {
 		return e
 	}
-	w := webview.NewWithOptions(webview.WebViewOptions{DataPath: filepath.Join(dir, "profile"), AutoFocus: true, WindowOptions: webview.WindowOptions{Title: "二旦社区 · WebView2 试验版", Width: 1280, Height: 860, Center: true}})
+	initial := initialWindowRect(systemDPI(), primaryWorkArea())
+	w := webview.NewWithOptions(webview.WebViewOptions{DataPath: filepath.Join(dir, "profile"), AutoFocus: true, WindowOptions: webview.WindowOptions{Title: "二旦社区 · WebView2 试验版", Width: uint(initial.width()), Height: uint(initial.height()), Center: true}})
 	if w == nil {
 		return fmt.Errorf("WebView2 初始化失败。请确认已安装 Microsoft Edge WebView2 Runtime")
 	}
 	defer w.Destroy()
+	if e = installDPI(w); e != nil {
+		return e
+	}
 	tray, err := installTray(w, dir, func() (string, error) { return s.backupPublic(backupLocation(dir)) })
 	if err == nil {
 		defer tray.close()
@@ -135,7 +139,6 @@ func run() error {
 		}
 
 	}
-	w.SetSize(400, 300, webview.HintMin)
 	go srv.Serve(l)
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
