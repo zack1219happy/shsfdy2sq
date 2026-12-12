@@ -57,6 +57,15 @@ function setProfilePaths(app, dir) {
   app.setPath('sessionData', dir);
 }
 
+function prepareTemporaryCache(app, plan) {
+  if (!plan || plan.setup) return null;
+  const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'community-fast-cache-'));
+  // Chromium sessionData contains durable origin storage; preserve it on USB.
+  app.commandLine.appendSwitch('disk-cache-dir', dir);
+  app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+  return dir;
+}
+
 function preparePortableData(app, options = {}) {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
@@ -197,4 +206,4 @@ async function finishPortableSetup(plan, dialog) {
   return true;
 }
 
-module.exports = { preparePortableData, finishPortableSetup, rememberDirectory, initializeDirectory, checkDirectory };
+module.exports = { prepareTemporaryCache, preparePortableData, finishPortableSetup, rememberDirectory, initializeDirectory, checkDirectory };

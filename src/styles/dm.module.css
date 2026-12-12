@@ -136,14 +136,16 @@
   overflow-wrap: anywhere;
   min-width: 0;
   max-width: 100%;
-  white-space: pre-wrap;
+  white-space: normal;
   position: relative;
 }
 
-.bubble :first-child { margin-top: 0; }
-.bubble :last-child { margin-bottom: 0; }
-.bubble p { margin: 0 0 2px; }
-.bubbleContent { display: block; }
+.bubbleContent { display: block; white-space: normal; }
+.bubbleContent > :first-child { margin-top: 0; }
+.bubbleContent > :last-child { margin-bottom: 0; }
+.bubbleContent p { margin: 0 0 2px; }
+.bubbleContent p:last-child { margin-bottom: 0; }
+.bubbleContent pre { white-space: pre; }
 
 .loadMore {
   align-self: center;
@@ -154,9 +156,6 @@
   padding: 8px;
 }
 
-.bubbleContent {
-  white-space: pre-wrap;
-}
 
 .bubbleMine {
   background: #4d7cb8;
@@ -270,10 +269,11 @@
   min-height: 0 !important;
 }
 
-/* 编辑器预览：模拟聊天气泡的 pre-wrap 换行（预览所见即所得） */
+/* Markdown blocks supply their own line breaks; do not render HTML formatting whitespace. */
 .editorPreviewContent {
-  white-space: pre-wrap;
+  white-space: normal;
 }
+.editorPreviewContent pre { white-space: pre; }
 
 .sendBtn {
   position: absolute;

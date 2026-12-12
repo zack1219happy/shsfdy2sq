@@ -4,6 +4,9 @@ import { isAdminRole } from '@/lib/permissions'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import FaIcon from '@/components/FaIcon'
+import WikiWatchSelect from '@/components/WikiWatchSelect'
+import { wikiHistoryHref } from '@/lib/wiki-collaboration'
+import { isOfflineConnection, isOfflinePresentation } from '@/lib/offline'
 import { getSession, tryRestoreSessionFromAuth, type UserSession } from '@/lib/auth'
 import { fetchUserPendingRevision, fetchPendingRevisions } from '@/lib/wiki-api'
 import styles from '@/styles/wiki-edit.module.css'
@@ -39,10 +42,13 @@ export default function WikiEditPanel({ slug }: Props) {
       .catch(() => {})
   }, [isAdmin, slug])
 
-  if (!session || !slug) return null
+  if (!slug || (!session && !isOfflinePresentation())) return null
+  if (isOfflineConnection()) return <div className={styles.editBtnContainer}><button className={styles.editBtn} title="版本历史" aria-label="版本历史" onClick={()=>router.push(wikiHistoryHref(slug))}><FaIcon name="file-lines"/></button></div>
 
   return (
     <div className={styles.editBtnContainer}>
+      <WikiWatchSelect key={slug} slug={slug} />
+      <button className={styles.editBtn} title="版本历史" aria-label="版本历史" onClick={() => router.push(wikiHistoryHref(slug))}><FaIcon name="file-lines" /></button>
       {/* 管理员：审核入口 → 跳转审核页 */}
       {isAdmin && (
         <button

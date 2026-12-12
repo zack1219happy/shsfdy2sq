@@ -8,6 +8,8 @@ import Link from 'next/link'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faBook,
+  faBell,
+  faClockRotateLeft,
   faChevronRight,
   faFolder,
   faFolderOpen,
@@ -21,7 +23,8 @@ import { compareNavNodes } from '@/lib/nav-order'
 import { canonicalPersonSlug } from '@/lib/person-paths'
 import { resolveIcon } from '@/lib/fa-icons'
 import { getSession, tryRestoreSessionFromAuth } from '@/lib/auth'
-import { fetchAllWikiPages } from '@/lib/wiki-api'
+import { fetchAllWikiPages, WIKI_NAV_UPDATED } from '@/lib/wiki-api'
+import { wikiIcon } from '@/lib/wiki-frontmatter'
 import { resolveText } from '@/lib/people'
 import { registry as personRegistry } from '@/data/person-registry'
 import styles from '@/styles/filepad.module.css'
@@ -37,7 +40,7 @@ function buildNavTree(pages: { slug: string; title: string; frontmatter: Record<
   // 处理所有页面
   for (const p of pages) {
     const segments = p.slug.split('/')
-    const icon = (p.frontmatter?.icon as string) || undefined
+    const icon = wikiIcon(p.frontmatter) || undefined
     const node: NavNode = {
       id: segments[segments.length - 1],
       title: resolveText(p.title, personRegistry),
@@ -109,10 +112,25 @@ export default function WikiFilePad() {
 
   // 客户端拉取所有 wiki 页面构建导航树（实时同步 DB 的最新状态）
   useEffect(() => {
-    fetchAllWikiPages()
-      .then((all) => setPages(all.map((p) => ({ slug: p.slug, title: p.title, frontmatter: p.frontmatter ?? {} }))))
-      .catch(() => setPages([]))
-  }, [])
+    let alive = true
+    let requestId = 0
+    const refresh = () => {
+      const id = ++requestId
+      fetchAllWikiPages()
+        .then(all => {
+          if (alive && id === requestId) setPages(all.map(p => ({ slug: p.slug, title: p.title, frontmatter: p.frontmatter ?? {} })))
+        })
+        .catch(() => { if (alive && id === requestId) setPages(previous => previous ?? []) })
+    }
+    refresh()
+    window.addEventListener(WIKI_NAV_UPDATED, refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      alive = false
+      window.removeEventListener(WIKI_NAV_UPDATED, refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [pathname])
 
   // 直接使用数据库里的实际目录，不再构造虚拟外班分组
   const tree = useMemo(() => {
@@ -156,6 +174,16 @@ export default function WikiFilePad() {
       </div>
 
       <div className={styles.treeContainer}>
+        <Link href="/wiki/subscriptions" className={styles.treePage} data-active={pathname === '/wiki/subscriptions' || undefined} aria-current={pathname === '/wiki/subscriptions' ? 'page' : undefined}>
+          <span className={styles.chevronSlot} />
+          <FontAwesomeIcon icon={faBell} className={styles.treeIcon} />
+          <span className={styles.treeLabel}>我的订阅</span>
+        </Link>
+        <Link href="/wiki/changes" className={styles.treePage} data-active={pathname === '/wiki/changes' || undefined} aria-current={pathname === '/wiki/changes' ? 'page' : undefined}>
+          <span className={styles.chevronSlot} />
+          <FontAwesomeIcon icon={faClockRotateLeft} className={styles.treeIcon} />
+          <span className={styles.treeLabel}>最近更改</span>
+        </Link>
         {isAdmin && (
           <Link
             href="/admin/revisions"
@@ -203,7 +231,7 @@ function TreeNodes({
 
         if (node.type === 'folder') {
           const open = expanded.has(key)
-          const folderIconDef = depth === 0 && node.icon ? resolveIcon(node.icon) : null
+          const folderIconDef = node.icon ? resolveIcon(node.icon) : null
           return (
             <div key={key}>
               <Link

@@ -68,6 +68,7 @@ function NoticeList({ typeFilter }: { typeFilter: string | null }) {
         wiki_revision_pending: '页面编辑审核',
         wiki_page_request_pending: '新建页面审核',
         wiki_review_approved: '审核通过',
+        wiki_version: 'Wiki 更新',
         wiki_review_rejected: '审核驳回',
         moderation_reviewed: '审核完成',
         follow_new_post: '关注更新',
@@ -221,7 +222,10 @@ function NoticeList({ typeFilter }: { typeFilter: string | null }) {
               ? getModerationNotificationHref(n.type, pageKey, basePath, cacheBust)
               : undefined
             const benbenId = /^benben\/([0-9a-f-]{36})$/i.exec(pageKey)?.[1]
-            const regularHref = n.type === 'tag_review_result'
+            const history = n.type === 'wiki_version' ? /^wiki\/history\?slug=([^&]+)&version=(\d+)$/.exec(pageKey) : null
+            const regularHref = history
+              ? `${basePath}/wiki/history?slug=${encodeURIComponent(history[1])}&version=${history[2]}${cacheQuery}`
+              : n.type === 'tag_review_result'
               ? `${basePath}/user/shop`
               : n.type === 'follow_new_benben' || n.type === 'benben_like'
               ? benbenId ? `${basePath}/?benben=${encodeURIComponent(benbenId)}#benben-${benbenId}` : `${basePath}/#benben`
@@ -268,7 +272,8 @@ function NoticeList({ typeFilter }: { typeFilter: string | null }) {
             } else if (isUser) {
               label = '主页留言'
             }
-            if (n.type === 'wiki_revision_pending') label = '页面编辑审核'
+            if (n.type === 'wiki_version') label = 'Wiki 更新'
+            else if (n.type === 'wiki_revision_pending') label = '页面编辑审核'
             else if (n.type === 'wiki_page_request_pending') label = '新建页面审核'
             else if (n.type === 'wiki_review_approved') label = '审核通过'
             else if (n.type === 'wiki_review_rejected') label = '审核驳回'

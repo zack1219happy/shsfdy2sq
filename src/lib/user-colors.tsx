@@ -45,7 +45,7 @@ async function fetchDecorations(): Promise<DecorationIndex | null> {
       if (u.username) byUsername.set(u.username, u.id)
     }
     return { byId, byUsername }
-  }, () => null)
+  }, () => null).finally(() => { _fetchPromise = null })
   return _fetchPromise
 }
 

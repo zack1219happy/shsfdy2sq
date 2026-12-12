@@ -131,6 +131,11 @@ export async function fetchPlazaFeed(
   const { data, error } = await supabase.rpc('get_plaza_feed_options', params)
   if (error) throw new Error('获取文章广场失败: ' + error.message)
 
+  return normalizePlazaFeedRows(data)
+}
+
+/** Normalize the exact same rows from the regular and aggregated read endpoints. */
+export function normalizePlazaFeedRows(data: unknown): PlazaFeedItem[] {
   return ((data ?? []) as PlazaFeedRow[]).map((row): PlazaFeedItem => {
     if (row.result_type === 'collection') {
       return {

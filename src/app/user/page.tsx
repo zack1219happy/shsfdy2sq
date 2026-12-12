@@ -6,7 +6,7 @@ import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { getSession, setPassword, changeUsername, clearSession } from '@/lib/auth'
+import { getSession, setPassword, changeUsername, clearSession, logoutAllDevices } from '@/lib/auth'
 import { supabase } from '@/lib/supabase'
 import FaIcon from '@/components/FaIcon'
 import { UserName } from '@/components/UserName'
@@ -18,6 +18,15 @@ export default function UserSettingsPage() {
   const [session] = useState<UserSession | null>(getSession())
   const [realName, setRealName] = useState<string | null>(null)
   const [nameLoaded, setNameLoaded] = useState(false)
+  const [loggingOutAll, setLoggingOutAll] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const logoutEverywhere = async () => {
+    if (loggingOutAll || !window.confirm('确定从所有设备退出登录？其他设备将在联网并活跃后 5 分钟内退出，需要重新登录。已同步的公开离线资料仍可查看。')) return
+    setLoggingOutAll(true); setLogoutError('')
+    try { await logoutAllDevices(); router.push('/') }
+    catch (e) { setLogoutError(e instanceof Error ? e.message : '全设备退出失败，请重试') }
+    finally { setLoggingOutAll(false) }
+  }
 
   useEffect(() => {
     if (!session) router.push('/')
@@ -68,10 +77,16 @@ export default function UserSettingsPage() {
 
       <button
         className={styles.logoutBtn}
-        onClick={() => { clearSession(); router.push('/') }}
+        disabled={loggingOutAll}
+        onClick={() => { void clearSession(); router.push('/') }}
       >
         <FaIcon name="sign-out-alt" /> 退出登录
       </button>
+      <button className={styles.logoutBtn} disabled={loggingOutAll} onClick={() => void logoutEverywhere()}>
+        <FaIcon name="sign-out-alt" /> {loggingOutAll ? '正在从所有设备退出…' : '从所有设备退出登录'}
+      </button>
+      {logoutError && <div role="alert" className={styles.error}>{logoutError}</div>}
+      <p className={styles.sessionHelp}>其他设备联网并活跃后，最迟 5 分钟内退登。关机或离线时无法接收撤销状态；已下载的公开离线资料不会删除。</p>
     </div>
   )
 }

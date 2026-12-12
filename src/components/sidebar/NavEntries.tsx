@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
@@ -13,9 +12,7 @@ import {
   faNewspaper,
   faCoins,
 } from '@fortawesome/free-solid-svg-icons'
-import { getUnreadDmCount } from '@/lib/api/dm'
-import { getUnreadCount } from '@/lib/api/notifications'
-import { getSession } from '@/lib/auth'
+import { useUnreadCounts } from '@/lib/unread-store'
 import styles from '@/styles/sidebar.module.css'
 
 const entries = [
@@ -30,41 +27,8 @@ const entries = [
 ]
 
 export default function HomeNav() {
-  const [dmUnread, setDmUnread] = useState(0)
-  const [notifUnread, setNotifUnread] = useState(0)
-
-  useEffect(() => {
-    if (!getSession()) return
-    getUnreadDmCount().then(setDmUnread).catch(() => {})
-    getUnreadCount().then(setNotifUnread).catch(() => {})
-    const interval = setInterval(async () => {
-      try { setDmUnread(await getUnreadDmCount()) } catch {}
-      try { setNotifUnread(await getUnreadCount()) } catch {}
-    }, 15000)
-    return () => clearInterval(interval)
-  }, [])
-
-  // 监听新私信事件（Realtime 通知触发即时刷新）
-  useEffect(() => {
-    const h = () => {
-      if (getSession()) {
-        getUnreadDmCount().then(setDmUnread).catch(() => {})
-      }
-    }
-    window.addEventListener('new-dm', h)
-    return () => window.removeEventListener('new-dm', h)
-  }, [])
-
-  // 监听新通知事件
-  useEffect(() => {
-    const h = () => {
-      if (getSession()) {
-        getUnreadCount().then(setNotifUnread).catch(() => {})
-      }
-    }
-    window.addEventListener('new-notification', h)
-    return () => window.removeEventListener('new-notification', h)
-  }, [])
+  const {dm:dmUnread,notice} = useUnreadCounts()
+  const notifUnread = notice ?? 0
 
   // 导航入口
   return (

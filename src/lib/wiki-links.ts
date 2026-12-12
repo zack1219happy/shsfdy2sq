@@ -45,6 +45,9 @@ function tailOf(slug: string): string {
 }
 
 /** 解码渲染后 HTML 文本里的实体（标题里含 & < > 时才能匹配上） */
+function safeCodePoint(original: string, value: number): string {
+  return value >= 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff) ? String.fromCodePoint(value) : original
+}
 export function decodeHtmlEntities(text: string): string {
   return text
     .replace(/&lt;/g, '<')
@@ -52,8 +55,8 @@ export function decodeHtmlEntities(text: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_m, dec: string) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, hex: string) => safeCodePoint(m, parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (m, dec: string) => safeCodePoint(m, parseInt(dec, 10)))
     .replace(/&amp;/g, '&')
 }
 

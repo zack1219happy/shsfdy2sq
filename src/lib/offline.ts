@@ -1,6 +1,7 @@
 'use client'
 
 import { communityUsers, isGhostUser } from './ghost-users'
+import { wikiAliasValues } from './wiki-frontmatter'
 import { canonicalResourceUrl, attachmentToken, isProjectResource, collectResources, downloadResource, emptyResources, type ResourceSpec, type ResourceEntry, type ResourceStatus } from './offline-resources'
 
 // This store contains only the server's common-public snapshot. No general RPC caching.
@@ -8,7 +9,7 @@ import { canonicalResourceUrl, attachmentToken, isProjectResource, collectResour
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>
 export const offlineSections = ['users','profiles','posts','articles','wiki','wishes','comments','categories','tags','benben','agreements'] as const
-export type Snapshot = { version: 1; syncedAt: string } & Record<typeof offlineSections[number], Row[]> & { emojiLibraries?:Row[]; wikiAssets?:Row[]; fileStatuses?:Row[]; collections?:Row[]; pinyinInitials?:Row[] }
+export type Snapshot = { version: 1; syncedAt: string } & Record<typeof offlineSections[number], Row[]> & { emojiLibraries?:Row[]; wikiAssets?:Row[]; fileStatuses?:Row[]; collections?:Row[]; pinyinInitials?:Row[]; wikiVersions?:Row[]; syncHashes?:Record<string,string> }
 type Stored = { enabled: boolean; snapshot: Snapshot | null }
 type Bridge = { offlineRead(): Promise<Stored>; offlineEnable(value: boolean): Promise<Stored>; offlineSave(value: Snapshot): Promise<Stored>; offlineAssetsRead():Promise<ResourceStatus>; offlineAssetsPlan(value:{items:ResourceSpec[];skipped:number}):Promise<ResourceStatus>; offlineAssetDownload(item:ResourceSpec):Promise<ResourceEntry>; offlineAssetSave(item:ResourceSpec & {mime:string},bytes:Uint8Array):Promise<ResourceEntry> }
 export function offlineBridge(): Bridge | undefined {
@@ -24,6 +25,50 @@ export function setOfflinePresentation(enabled: boolean) { presentationMode = en
 export function isOfflineConnection() { return presentationMode || (typeof navigator !== 'undefined' && !navigator.onLine) }
 export function hasCurrentSnapshot(s: Snapshot | null) {
   return !!s && Array.isArray(s.emojiLibraries) && Array.isArray(s.wikiAssets) && Array.isArray(s.collections) && Array.isArray(s.benben) && Array.isArray(s.agreements)
+}
+const deltaSections = [...offlineSections, 'emojiLibraries', 'wikiAssets', 'collections', 'wikiVersions'] as const
+
+/** Only advertise hashes for complete local sections; a damaged/older snapshot requires a full fetch. */
+export function snapshotManifest(previous: Snapshot | null): Record<string, string> {
+  const result: Record<string, string> = {}
+  if (!previous) return result
+  for (const k of deltaSections) {
+    const hash = previous.syncHashes?.[k]
+    if (Array.isArray(previous[k]) && typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)) result[k] = hash
+  }
+  return result
+}
+
+export function mergeSnapshotDelta(previous: Snapshot | null, value: unknown): Snapshot {
+  const d = value as { version?:unknown; syncedAt?:unknown; hashes?:Record<string,unknown>; sections?:Record<string,unknown> } | null
+  if (!d || d.version !== 1 || typeof d.syncedAt !== 'string' || !Number.isFinite(Date.parse(d.syncedAt)) ||
+      !d.hashes || typeof d.hashes !== 'object' || !d.sections || typeof d.sections !== 'object') throw new Error('云端增量快照格式不正确')
+  const known = snapshotManifest(previous)
+  const next: Record<string,unknown> = {version:1, syncedAt:d.syncedAt}
+  const hashes: Record<string,string> = {}
+  for (const k of deltaSections) {
+    const hash = d.hashes[k]
+    if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) throw new Error('云端快照缺少有效校验清单')
+    hashes[k] = hash
+    if (Object.hasOwn(d.sections,k)) {
+      if (!Array.isArray(d.sections[k])) throw new Error('云端栏目格式不正确')
+      next[k] = d.sections[k]
+    } else {
+      if (known[k] !== hash || !Array.isArray(previous?.[k])) throw new Error('本地快照不完整，需要重新同步')
+      next[k] = previous[k]
+    }
+  }
+  next.syncHashes = hashes
+  return next as Snapshot
+}
+
+/** Skip rewriting a multi-megabyte snapshot when its public content and verified attachment statuses match. */
+export function unchangedSnapshot(previous: Snapshot | null, next: Snapshot): boolean {
+  if (!previous || !next.syncHashes) return false
+  const known = snapshotManifest(previous)
+  return deltaSections.every(k => known[k] && known[k] === next.syncHashes?.[k]) &&
+    JSON.stringify(previous.pinyinInitials ?? []) === JSON.stringify(next.pinyinInitials ?? []) &&
+    JSON.stringify(previous.fileStatuses ?? []) === JSON.stringify(next.fileStatuses ?? [])
 }
 export type OfflineState = Stored & { syncing: boolean; error: string; loaded: boolean; resources:ResourceStatus; stage:'idle'|'text'|'resources'; processed:number; failures:number; resourceErrors:{kind:string;label:string;message:string}[] }
 let state: OfflineState = { enabled: false, snapshot: null, syncing: false, error: '', loaded: false, resources:emptyResources(),stage:'idle',processed:0,failures:0,resourceErrors:[] }
@@ -72,11 +117,31 @@ export async function syncOffline() {
   running = (async () => {
     try {
       const { supabase } = await import('./supabase')
-      const { data, error } = await supabase.rpc('get_offline_public_snapshot_v2').abortSignal(AbortSignal.timeout(60000))
-      if (error) throw new Error(error.message)
+      const previous = state.snapshot
+      const request = (hashes:Record<string,string>) => supabase.rpc('get_offline_public_snapshot_delta',{p_hashes:hashes}).abortSignal(AbortSignal.timeout(60000))
+      let result = await request(snapshotManifest(previous))
+      let data: Snapshot
+      if (result.error?.code === 'PGRST202') {
+        // Older deployments remain compatible; full sync also works without manifests.
+        const full = await supabase.rpc('get_offline_public_snapshot_v3').abortSignal(AbortSignal.timeout(60000))
+        if (full.error) throw new Error(full.error.message)
+        data = full.data as Snapshot
+      } else {
+        if (result.error) throw new Error(result.error.message)
+        try { data = mergeSnapshotDelta(previous, result.data) }
+        catch {
+          result = await request({})
+          if (result.error) throw new Error(result.error.message)
+          data = mergeSnapshotDelta(null,result.data)
+        }
+      }
       if (!data || data.version !== 1 || !offlineSections.every(k => Array.isArray(data[k])) || !hasCurrentSnapshot(data)) throw new Error('云端快照格式不正确')
       if (!state.enabled) return
-      const snapshot=cleanSnapshot(data as Snapshot)!
+      const snapshot=cleanSnapshot(data)!
+      // Only the human-public, published snapshots; never include pending drafts or private subscriptions.
+      if (!Array.isArray(snapshot.wikiVersions)) throw new Error('Wiki 历史快照格式不正确')
+      const wikiSlugs = new Set(snapshot.wiki.map(w=>w.slug))
+      snapshot.wikiVersions = snapshot.wikiVersions.filter(v=>wikiSlugs.has(v.slug))
       // Keep only the initials of users included in the public snapshot.
       const initialsResult = await supabase.rpc('get_all_pinyin_initials').abortSignal(AbortSignal.timeout(15000))
       const publicNames = new Set(snapshot.users.map(u=>u.name))
@@ -85,7 +150,7 @@ export async function syncOffline() {
         : initialsResult.data ?? []).filter((r:Row)=>publicNames.has(r.name))
 
       // Attachment slots expire by design. Do not turn them into permanent offline copies.
-      const candidates=collectResources(snapshot)
+      const candidates=await collectResources(snapshot)
       const attachments=candidates.filter(r=>r.kind==='attachment')
       const tokens=attachments.map(r=>attachmentToken(r.url)!).filter(Boolean)
       const statuses:Row[]=[]
@@ -96,7 +161,11 @@ export async function syncOffline() {
         statuses.push(...(result.data??[]))
       }
       snapshot.fileStatuses=statuses
-      update({...await b.offlineSave(snapshot),error:statusError})
+      // The saved content stays identical when no public section or verified file
+      // status changed. The in-memory timestamp records this check; on restart
+      // an old timestamp simply triggers another cheap manifest validation.
+      if (unchangedSnapshot(previous,snapshot)) update({snapshot,error:statusError})
+      else update({...await b.offlineSave(snapshot),error:statusError})
       const permanent=new Set(statuses.filter(r=>r.status==='active' && r.expires_at==null).map(r=>r.share_token))
       const items=candidates.filter(r=>r.kind!=='attachment'||permanent.has(attachmentToken(r.url)))
       const plan=await b.offlineAssetsPlan({items,skipped:candidates.length-items.length})
@@ -135,11 +204,14 @@ const page = (rows: Row[], p: Row) => rows.slice(Math.max(0, Number(p.p_offset) 
 export function offlineResult(s: Snapshot, name: string, p: Row): unknown {
   const posts = () => [...s.posts].sort((a,b) => Number(b.is_pinned)-Number(a.is_pinned) || dateSort(a,b))
   const profile = (key: string) => s.profiles.find(u => u.id === key || u.username === key) ?? null
-  const rowsByArticle: Row[] = s.articles.map(a => ({ ...a, result_type: 'article', like_count: a.upvote_count, has_js: a.has_js === true }))
-  const articleRows = () => rowsByArticle
-  const byId = new Map(rowsByArticle.map(a=>[a.id,a]))
+  let rowsByArticle: Row[] | undefined
+  const articleRows = (): Row[] => rowsByArticle ??= s.articles.map((a):Row => ({ ...a, result_type: 'article', like_count: a.upvote_count, has_js: a.has_js === true }))
+  let byId: Map<string,Row> | undefined
   const groups = s.collections ?? []
-  const members = (g: Row) => (g.members as string[]).map(id=>byId.get(id)).filter((a):a is Row=>!!a)
+  const members = (g: Row) => {
+    byId ??= new Map(articleRows().map(a=>[a.id,a]))
+    return (g.members as string[]).map(id=>byId!.get(id)).filter((a):a is Row=>!!a)
+  }
   const groupFor = (a: Row) => groups.find(g=>g.members.includes(a.id))
   const meta = (g: Row) => ({collection_key:g.author_id+':'+g.prefix,collection_prefix:g.prefix,collection_title:g.title,collection_article_count:g.members.length})
   const comments = (source: string, target: string) => s.comments.filter(c => c.source === source && c.target === target).sort(dateSort).map(({ source: _s, target: _t, ...row }) => row)
@@ -172,9 +244,29 @@ export function offlineResult(s: Snapshot, name: string, p: Row): unknown {
     case 'get_user_profile_by_id': return profile(p.p_user_id)
     case 'get_forum_posts': return posts()
     case 'get_forum_post': return s.posts.filter(x => x.id === p.p_post_id)
+    case 'get_wiki_versions': {
+      if (!s.wikiVersions) return undefined
+      const limit=Math.max(1,Math.min(Number(p.p_limit??30),100))
+      return s.wikiVersions.filter(v=>v.slug===p.p_slug&&(p.p_before==null||v.revision<p.p_before)).sort((a,b)=>b.revision-a.revision).slice(0,limit)
+    }
+    case 'get_wiki_version': return s.wikiVersions?.filter(v=>v.slug===p.p_slug&&v.revision===p.p_revision)
+    case 'get_wiki_recent_changes': {
+      if (!s.wikiVersions) return undefined
+      const rows=s.wikiVersions.filter(v=>v.kind!=='baseline'&&(!p.p_kind||v.kind===p.p_kind)&&(!p.p_author||v.author_id===p.p_author))
+      // The export preserves the database's exact descending timestamp, page UUID and revision order.
+      const cursor=p.p_before==null?-1:rows.findIndex(v=>v.published_at===p.p_before&&v.page_id===p.p_before_page&&v.revision===p.p_before_revision)
+      if(p.p_before!=null&&cursor<0)return undefined
+      return rows.slice(cursor+1,cursor+1+Math.max(1,Math.min(Number(p.p_limit??30),100)))
+    }
     case 'get_all_wiki_pages': return s.wiki.map(({ slug,title,frontmatter }) => ({ slug,title,frontmatter })).sort((a,b)=>String(a.slug).localeCompare(String(b.slug)))
     case 'get_all_wiki_page_contents': return s.wiki.map(({ slug,title,content,frontmatter,revision,updated_at }) => ({ slug,title,content,frontmatter,revision,updated_at })).sort((a,b)=>String(a.slug).localeCompare(String(b.slug)))
-    case 'get_wiki_page': return s.wiki.filter(w => w.slug === p.p_slug)
+    case 'get_wiki_page': {
+      const exact = s.wiki.find(w=>w.slug===p.p_slug)
+      if(exact)return [exact]
+      const alias = String(p.p_slug??'').toLocaleLowerCase()
+      const redirect=s.wiki.find(w=>wikiAliasValues(w.frontmatter,'redirects').some(a=>a.toLocaleLowerCase()===alias))
+      return redirect?[redirect]:[]
+    }
     case 'get_comments': return comments(p.p_source,p.p_target)
     case 'get_plaza_categories': return s.categories
     case 'get_plaza_collection': {
@@ -266,9 +358,20 @@ export async function offlineFetch(input: RequestInfo | URL, init?: RequestInit)
   }
 }
 
+let indexedResources: ResourceEntry[] | undefined
+let imagesByUrl = new Map<string,ResourceEntry>()
+let attachmentsByUrl = new Map<string,ResourceEntry>()
 export function cachedResource(value:string,kind?:'attachment'):ResourceEntry|undefined {
   if(!state.enabled)return
   const url=canonicalResourceUrl(value)
   if(!url)return
-  return state.resources.entries.find(r=>r.url===url && (kind ? r.kind===kind : r.kind!=='attachment'))
+  if(indexedResources!==state.resources.entries){
+    indexedResources=state.resources.entries
+    imagesByUrl=new Map();attachmentsByUrl=new Map()
+    for(const r of indexedResources){
+      const map=r.kind==='attachment'?attachmentsByUrl:imagesByUrl
+      if(!map.has(r.url))map.set(r.url,r)
+    }
+  }
+  return (kind==='attachment'?attachmentsByUrl:imagesByUrl).get(url)
 }

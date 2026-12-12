@@ -4,7 +4,7 @@ import { textError, invalidField } from '@/lib/form-validation'
 import FieldError from '@/components/FieldError'
 import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
   getSession,
   login,
@@ -21,8 +21,8 @@ import styles from '@/styles/auth.module.css'
 import { UserColorProvider } from '@/lib/user-colors'
 import { BASE_PATH, SHANGHAI_TIME_ZONE, SUPABASE_URL } from '@/lib/constants'
 import { loadOffline, syncOffline, offlineBridge, getOfflineState, hasCurrentSnapshot, setOfflinePresentation, isOfflinePresentation } from '@/lib/offline'
-import MarkdownIt from 'markdown-it'
-import DOMPurify from 'dompurify'
+import dynamic from 'next/dynamic'
+const BanReason = dynamic(() => import('./BanReason'), { ssr: false, loading: () => <p role="status">加载封禁原因…</p> })
 import { useBrowserNotifications } from '@/lib/useBrowserNotifications'
 
 /* ==============================================================
@@ -130,7 +130,7 @@ export default function AuthGate({ children }: Props) {
     }
   }, [])
 
-  // 五分钟检查一次；重新联网或回到前台时按最近成功检查时间补查。
+  // 活跃时每分钟核验；启动、恢复、重新联网时立即核验，留出五分钟退登期限的余量。
   const userId = session?.userId
   useEffect(() => {
     if (!userId || !offlineBridge()) return
@@ -158,7 +158,7 @@ export default function AuthGate({ children }: Props) {
       await tryRestoreSessionFromAuth(force)
       setSession(getSession())
     }
-    const catchUp = () => { void check() }
+    const catchUp = () => { void check(true) }
     const onVisibility = () => { if (!document.hidden) catchUp() }
     const timer = window.setInterval(() => { void check(true) }, SESSION_CHECK_INTERVAL_MS)
     window.addEventListener('online', catchUp)
@@ -237,8 +237,7 @@ function LoginScreen({
     Math.floor(remaining / 60) % 60 && Math.floor(remaining / 60) % 60 + '分钟',
     remaining % 60 + '秒'].filter(Boolean).join(' ')
   const reason = ban?.reason
-  const reasonHtml = useMemo(() => reason?.trim() ? DOMPurify.sanitize(new MarkdownIt({html: false}).render(reason),
-    {FORBID_TAGS: ['img', 'iframe', 'form', 'input'], FORBID_ATTR: ['style']}) : '', [reason])
+
 
   const { touch, revealAll, isVisible } = useValidationVisibility()
   const nameError = textError(name,20,'姓名或用户名')
@@ -358,7 +357,7 @@ function LoginScreen({
             <div className={styles.banIcon}>🚫</div>
             <h2 className={styles.banTitle}>账号已被封禁</h2>
             <p className={styles.banBody}>账号：{ban.username}</p>
-            {reasonHtml && <div className={styles.banReason} dangerouslySetInnerHTML={{__html: reasonHtml}} />}
+            {reason?.trim() && <BanReason reason={reason} />}
             <p className={styles.banExpiry}>
               至 {untilStr}（北京时间）解禁<br />剩余 {remainingText}
             </p>

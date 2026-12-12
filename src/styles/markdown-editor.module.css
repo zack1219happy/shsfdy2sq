@@ -545,3 +545,12 @@
   color: #16a34a;
   font-size: 30px;
 }
+
+.formatPreview { display: grid; gap: 12px; min-width: 0; color: var(--color-text); }
+.formatPreview p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.formatCounts { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-left: 18px; margin: 0; font-size: .88rem; }
+.formatColumns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.formatColumns label { display: grid; gap: 6px; min-width: 0; font-size: .88rem; }
+.formatColumns textarea { width: 100%; min-width: 0; box-sizing: border-box; min-height: 180px; height: min(32vh,300px); padding: 9px; resize: vertical; font: inherit; line-height: 1.5; color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--border-radius); }
+.formatActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 600px) { .formatColumns { grid-template-columns: minmax(0,1fr); } .formatColumns textarea { min-height: 95px; height: 17vh; } }

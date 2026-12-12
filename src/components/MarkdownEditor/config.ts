@@ -18,6 +18,7 @@ import {
   faLock,
   faChevronDown,
   faUpload,
+  faWandMagicSparkles,
 } from '@fortawesome/free-solid-svg-icons'
 
 import React from 'react'
@@ -377,6 +378,11 @@ const scrollSyncBtn: ToolbarBtn = {
 
 // --- Divider ---
 
+const formatBtn: ToolbarBtn = {
+  name:'format', icon:faWandMagicSparkles, title:'自动格式化',
+  action:{type:'insert',value:''},
+}
+
 const divider: ToolbarBtn = {
   name: '|',
   title: '',
@@ -396,7 +402,7 @@ export const defaultBtns: ToolbarBtn[] = [
   divider,
   imgBtn, fileBtn, linkBtn, codeBtn, tableBtn, collapseBtn,
   divider,
-  hideBtn, fullScreenBtn, scrollSyncBtn,
+  formatBtn, hideBtn, fullScreenBtn, scrollSyncBtn,
 ]
 
 export const simpleBtns: ToolbarBtn[] = [
@@ -407,7 +413,7 @@ export const simpleBtns: ToolbarBtn[] = [
   divider,
   imgBtn, fileBtn, linkBtn, tableBtn, collapseBtn,
   divider,
-  hideBtn, fullScreenBtn,
+  formatBtn, hideBtn, fullScreenBtn,
 ]
 
 // ============================================================

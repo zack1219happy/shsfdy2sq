@@ -3,10 +3,11 @@
 // ============================================
 const { app, BrowserWindow, Menu, ipcMain, shell, dialog, Tray, Notification } = require('electron');
 const path = require('path');
+const fs = require('node:fs');
 const { createServer, listen } = require('./static-server');
 const { createOfflineStore } = require('./offline-store');
 const { createAssetStore } = require('./offline-assets');
-const { preparePortableData, finishPortableSetup, rememberDirectory } = require('./portable-data');
+const { prepareTemporaryCache, preparePortableData, finishPortableSetup, rememberDirectory } = require('./portable-data');
 
 let tray;
 let quitting = false;
@@ -107,7 +108,20 @@ app.on('before-quit', () => { quitting = true; });
 // -------------------------------------------------
 let portableData;
 let startupError;
-try { portableData = preparePortableData(app); } catch (err) { startupError = err; }
+let temporaryCache;
+try {
+  portableData = preparePortableData(app);
+  if (portableData && !portableData.setup) {
+    try { temporaryCache = prepareTemporaryCache(app, portableData); }
+    catch (err) { console.warn('Temporary cache unavailable; using normal cache',err.message); }
+  }
+} catch (err) { startupError = err; }
+app.on('quit', () => {
+  if (temporaryCache) {
+    try { fs.rmSync(temporaryCache, {recursive:true, force:true}); }
+    catch (err) { console.warn('Temporary cache cleanup incomplete',err.message); }
+  }
+});
 if (startupError) {
   dialog.showErrorBox('无法初始化便携数据', startupError.message);
   app.quit();

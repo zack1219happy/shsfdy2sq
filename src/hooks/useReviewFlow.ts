@@ -8,6 +8,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export interface ReviewDraft {
     title: string
     content: string
+    icon?: string
+    aliases?: string
+    redirects?: string
 }
 
 interface UseReviewFlowOptions<TItem extends { id: string }, TDetail extends { id: string }> {

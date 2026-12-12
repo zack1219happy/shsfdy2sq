@@ -434,3 +434,6 @@
     opacity: 0.6;
   }
 }
+
+.editorActivate { display: block; width: 100%; min-height: 76px; padding: 14px; border: 0; background: transparent; color: var(--color-text-light); text-align: left; font: inherit; cursor: text; }
+.editorActivate:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }

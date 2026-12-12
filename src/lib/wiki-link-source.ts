@@ -13,7 +13,8 @@
 'use client'
 
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { fetchAllWikiPages } from './wiki-api'
+import { fetchAllWikiPages, WIKI_NAV_UPDATED } from './wiki-api'
+import { wikiAliasValues } from './wiki-frontmatter'
 import { loadPersonRegistry } from './person-registry-source'
 import { resolveText } from './people'
 
@@ -62,10 +63,8 @@ export async function loadWikiLinkSource(): Promise<void> {
   if (cached && Date.now() - cachedAt < CACHE_TTL_MS) return
   loading = true
   try {
-    const pages = await fetchAllWikiPages()
-    // 标题里的 [stu:x] 要按最新注册表解析，所以先等注册表就绪
-    const personRegistry = await loadPersonRegistry()
-    const map: WikiLinkSource = {}
+    const [pages, personRegistry] = await Promise.all([fetchAllWikiPages(), loadPersonRegistry()])
+    const map: WikiLinkSource = Object.create(null)
     for (const page of pages) {
       const slug = String(page.slug ?? '').replace(/^\/+|\/+$/g, '')
       const title = String(page.title ?? '').trim()
@@ -76,6 +75,11 @@ export async function loadWikiLinkSource(): Promise<void> {
       if (resolved && resolved !== title) {
         delete map[title]
         map[resolved] = slug
+      }
+    }
+    for (const page of pages) {
+      for (const alias of [...wikiAliasValues(page.frontmatter,'aliases'),...wikiAliasValues(page.frontmatter,'redirects')]) {
+        if (!Object.hasOwn(map,alias)) map[alias]=page.slug
       }
     }
     if (Object.keys(map).length === 0) return
@@ -101,6 +105,9 @@ export function useWikiLinkSource(fallback: WikiLinkSource): WikiLinkSource {
 
   useEffect(() => {
     void loadWikiLinkSource()
+    const refresh=()=>{cachedAt=0;void loadWikiLinkSource()}
+    window.addEventListener(WIKI_NAV_UPDATED,refresh)
+    return ()=>window.removeEventListener(WIKI_NAV_UPDATED,refresh)
   }, [])
 
   return useMemo(() => {

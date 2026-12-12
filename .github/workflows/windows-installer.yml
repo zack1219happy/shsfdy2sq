@@ -72,7 +72,7 @@ jobs:
         run: node build_scripts/prepare-app-icon.js
 
       - name: Build NSIS setup
-        run: npx electron-builder --win nsis --x64 --publish never
+        run: node build_scripts/prepare-desktop-app.js && npx electron-builder --win nsis --x64 --publish never
 
       - name: Verify installer archive and application version
         shell: pwsh

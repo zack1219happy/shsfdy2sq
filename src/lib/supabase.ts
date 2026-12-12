@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL } from './constants'
 import { offlineFetch, offlineBridge, isOfflineConnection } from './offline'
+import { createSharedReadFetch } from './shared-read-fetch'
 
 const supabaseUrl = SUPABASE_URL
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
@@ -11,8 +12,14 @@ if (!supabaseUrl || !supabaseKey) {
 
 // 保持 SDK 原有存储键格式，已有登录会话无需迁移。
 export const AUTH_STORAGE_PREFIX = `sb-${new URL(supabaseUrl).hostname.split('.')[0]}`
+const sharedReads = createSharedReadFetch(offlineFetch, () => typeof window !== 'undefined' && !offlineBridge())
+if (typeof window !== 'undefined') {
+  for (const event of ['user-session-changed','storage','wiki-nav-updated','new-dm','new-notification','online','offline']) {
+    window.addEventListener(event, sharedReads.invalidate)
+  }
+}
 export const supabase = createClient(supabaseUrl, supabaseKey, {
-  global: { fetch: offlineFetch },
+  global: { fetch: sharedReads.fetch },
   auth: { storageKey: `${AUTH_STORAGE_PREFIX}-auth-token` },
 })
 

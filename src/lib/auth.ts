@@ -7,7 +7,10 @@ import { SHANGHAI_TIME_ZONE } from "./constants";
 import { offlineBridge, isOfflinePresentation, isOfflineConnection } from "./offline";
 
 export const SESSION_KEY = "wiki_session";
-export const SESSION_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+/** Poll well inside the five-minute revocation deadline. */
+export const SESSION_CHECK_INTERVAL_MS = 60 * 1000;
+export const SESSION_REVOCATION_DEADLINE_MS = 5 * 60 * 1000;
+const SESSION_REQUEST_TIMEOUT_MS = 12 * 1000;
 let sessionRevision = 0;
 let pendingSignOut: Promise<void> | null = null;
 let loginInProgress = false;
@@ -130,7 +133,7 @@ function notifySessionChanged(ban?: AccountBan): void {
   }
 }
 
-function clearLocalAuthSession(ban?: AccountBan): Promise<void> {
+function clearLocalAuthSession(ban?: AccountBan, revoked = false): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
   if (pendingSignOut) return pendingSignOut;
   // 立即撤销应用身份；SDK 注销完成后再清理其凭据。
@@ -138,6 +141,9 @@ function clearLocalAuthSession(ban?: AccountBan): Promise<void> {
   lastVerified = null;
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(RPC_FALLBACK_SESSION_KEY);
+  // Once the server has confirmed revocation, remove the expired credentials
+  // immediately. A failed sign-out HTTP request must not keep them on this device.
+  if (revoked) clearStoredSession();
   const task = Promise.resolve().then(async () => {
     try { await supabase.auth.signOut({ scope: 'local' }); }
     catch { /* 断网时仍清理本地凭据 */ }
@@ -358,22 +364,29 @@ export function tryRestoreSessionFromAuth(force = false): Promise<void> {
 
   const promise = (async () => {
     try {
-      const { data: { user }, error: authError } = await supabase.auth.getUser();
+      const userResult = await new Promise<Awaited<ReturnType<typeof supabase.auth.getUser>>>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Session verification timed out')), SESSION_REQUEST_TIMEOUT_MS);
+        supabase.auth.getUser().then(resolve, reject).finally(() => clearTimeout(timer));
+      });
+      const { data: { user }, error: authError } = userResult;
       if (!stillCurrent()) return;
       if (authError) {
-        if (isInvalidAuthError(authError)) await clearLocalAuthSession();
+        if (isInvalidAuthError(authError)) await clearLocalAuthSession(undefined, true);
         return;
       }
-      if (!user) { await clearLocalAuthSession(); return; }
+      if (!user) { await clearLocalAuthSession(undefined, true); return; }
 
-      let { data, error } = await supabase.rpc('get_current_session_state_v2');
+      let { data, error } = await supabase.rpc('get_current_session_state_v2').abortSignal(AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS));
       if (!stillCurrent()) return;
-      if (error?.code === 'PGRST202') ({ data, error } = await supabase.rpc('get_current_session_state'));
+      if (error?.code === 'PGRST202') ({ data, error } = await supabase.rpc('get_current_session_state').abortSignal(AbortSignal.timeout(SESSION_REQUEST_TIMEOUT_MS)));
       if (!stillCurrent()) return;
       // RPC 失败不能证明账号失效；保留会话，待下次检查。
-      if (error) return;
+      if (error) {
+        if (error.message === 'community_session_revoked') await clearLocalAuthSession(undefined, true);
+        return;
+      }
       const current = (data as CurrentUserRow[])?.[0];
-      if (!current || current.id !== user.id) { await clearLocalAuthSession(); return; }
+      if (!current || current.id !== user.id) { await clearLocalAuthSession(undefined, true); return; }
       if (current.banned_until) { await clearLocalAuthSession({userId: current.id, username: current.username, until: current.banned_until, reason: current.ban_reason}); return; }
 
       const restored: UserSession = {
@@ -402,6 +415,27 @@ export function tryRestoreSessionFromAuth(force = false): Promise<void> {
 
 export async function logout(): Promise<void> {
   await clearSession();
+}
+
+/** Global logout must be acknowledged by Auth. A network error is not success. */
+export async function logoutAllDevices(): Promise<void> {
+  if (isOfflineConnection()) throw new Error('请联网后再从所有设备退出登录');
+  if (loginInProgress || pendingSignOut) throw new Error('登录状态正在更新，请稍后重试');
+  sessionRevision++;
+  lastVerified = null;
+  const task = Promise.resolve().then(async () => {
+    const { data, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError || !data.session?.access_token) throw new Error('当前会话无法验证，请重新登录后重试');
+    // The normal SDK signOut intentionally suppresses 401/403/404 errors.
+    // For a global logout we need the Auth endpoint's actual acknowledgement.
+    const { error } = await supabase.auth.admin.signOut(data.session.access_token, 'global');
+    if (error) throw new Error(error.message || '全设备退出失败，请重试');
+    clearStoredSession();
+    notifySessionChanged();
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+  }).finally(() => { if (pendingSignOut === task) pendingSignOut = null; });
+  pendingSignOut = task;
+  return task;
 }
 
 export async function setPassword(

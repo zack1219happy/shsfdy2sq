@@ -1,22 +1,21 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
+import { useSearchParams, useRouter } from 'next/navigation'
 import { fetchWikiPage } from '@/lib/wiki-api'
-import { renderMarkdown, renderAttributesFromFrontmatter } from '@/lib/markdown'
+import type { Heading } from '@/lib/markdown-core'
 import { resolveTextHtml } from '@/lib/people'
 import { usePersonRegistry } from '@/lib/person-registry-source'
 import { BASE_PATH } from '@/lib/constants'
 import { canonicalPersonSlug } from '@/lib/person-paths'
-import { fetchWikiPageIndex } from '@/lib/wiki-index'
-import { findWikiBacklinks } from '@/lib/wiki-discovery'
-import type { WikiPageDocument } from '@/lib/wiki-api'
+import { fetchWikiBacklinks } from '@/lib/wiki-discovery-client'
+import type { WikiBacklink } from '@/lib/wiki-discovery'
 import WikiContent from '@/components/WikiContent'
 import Breadcrumb from '@/components/Breadcrumb'
 import TableOfContents from '@/components/TableOfContents'
 import CommentSection from '@/components/CommentSection'
 import WikiEditPanel from '@/components/WikiEditPanel'
-import AttributeBox from '@/components/AttributeBox'
+import WikiAttributes from '@/components/WikiAttributes'
 import type { WikiPage } from '@/lib/wiki-api'
 import type { NavNode } from '@/lib/navigation'
 
@@ -34,12 +33,6 @@ export default function WikiPageWrapper() {
   )
 }
 
-interface Heading {
-  id: string
-  text: string
-  level: number
-}
-
 /** 从 slug 构建面包屑导航 */
 function buildBreadcrumbs(slugPath: string): NavNode[] {
   const segments = slugPath.split('/')
@@ -51,21 +44,6 @@ function buildBreadcrumbs(slugPath: string): NavNode[] {
     crumbs.push({ id: seg, title: path === 'people' ? '人物' : path === 'people/external' ? '外班同学' : path === 'people/teachers' ? '教师' : seg, type: 'page', pathKey: `page?slug=${path}` })
   }
   return crumbs
-}
-
-/** 从渲染后的 HTML 提取标题（与 content.ts 的 extractHeadingsFromHtml 逻辑相同，但纯客户端可用） */
-function extractHeadingsFromHtml(html: string): Heading[] {
-  const headings: Heading[] = []
-  const regex = /<h([23])\s+id="([^"]*)"[^>]*>(.*?)<\/h\1>/gi
-  let match
-  while ((match = regex.exec(html)) !== null) {
-    headings.push({
-      level: parseInt(match[1]),
-      id: match[2],
-      text: match[3].replace(/<[^>]*>/g, '').trim(),
-    })
-  }
-  return headings
 }
 
 /** 状态：加载中 */
@@ -93,9 +71,11 @@ function NotFoundState() {
 
 function WikiPageBySlug() {
   const searchParams = useSearchParams()
+  const router = useRouter()
   const slug = canonicalPersonSlug(searchParams.get('slug') || '')
   const [page, setPage] = useState<WikiPage | null | 'loading'>('loading')
-  const [wikiIndex, setWikiIndex] = useState<WikiPageDocument[] | null>(null)
+  const [headings, setHeadings] = useState<Heading[]>([])
+  const [backlinkState, setBacklinkState] = useState<{slug:string;rows:WikiBacklink[]}>({slug:'',rows:[]})
   // 注册表运行时刷新：标题里的 [stu:x] 按最新数据解析
   const liveRegistry = usePersonRegistry()
 
@@ -104,38 +84,41 @@ function WikiPageBySlug() {
   if (prevSlug !== slug) {
     setPrevSlug(slug)
     setPage('loading')
+    setHeadings([])
   }
 
-  // 搜索与反向链接共用一份轻量全文索引，模块内有 60 秒缓存。
+  // Normal online reading requests only the reverse links for this page.
+  // Wait for the canonical page to exist so aliases do not make duplicate calls.
+  const canonicalSlug = page && typeof page === 'object' ? page.slug : ''
   useEffect(() => {
-    let cancelled = false
-    fetchWikiPageIndex()
-      .then((pages) => { if (!cancelled) setWikiIndex(pages) })
-      .catch(() => { if (!cancelled) setWikiIndex([]) })
-    return () => { cancelled = true }
-  }, [])
+    if (!canonicalSlug || canonicalSlug !== slug) return
+    const controller = new AbortController()
+    fetchWikiBacklinks(canonicalSlug,controller.signal)
+      .then(rows => { if(!controller.signal.aborted)setBacklinkState({slug:canonicalSlug,rows}) })
+      .catch(() => { if(!controller.signal.aborted)setBacklinkState({slug:canonicalSlug,rows:[]}) })
+    return () => controller.abort()
+  }, [canonicalSlug,slug])
 
   // 根据 slug 从 Supabase 拉取页面内容
   useEffect(() => {
     if (!slug) return
     let cancelled = false
     fetchWikiPage(slug)
-      .then((p) => { if (!cancelled) setPage(p ?? null) })
+      .then((p) => {
+        if (cancelled) return
+        if(p && p.slug!==slug){
+          const params = new URLSearchParams(window.location.search)
+          params.set('slug',p.slug)
+          router.replace('/wiki/page?'+params.toString()+window.location.hash)
+          return
+        }
+        setPage(p ?? null)
+      })
       .catch(() => { if (!cancelled) setPage(null) })
     return () => { cancelled = true }
-  }, [slug])
+  }, [slug,router])
 
-  // 将 markdown 预渲染为 HTML 并提取标题（用于 TOC）
-  const headings = useMemo(() => {
-    if (typeof page !== 'object' || !page) return [] as Heading[]
-    const html = renderMarkdown(page.content, { anchor: true, highlight: false, texmath: false })
-    return extractHeadingsFromHtml(html)
-  }, [page])
-
-  const backlinks = useMemo(
-    () => wikiIndex ? findWikiBacklinks(slug, wikiIndex, liveRegistry) : [],
-    [slug, wikiIndex, liveRegistry],
-  )
+  const backlinks = backlinkState.slug===slug ? backlinkState.rows : []
 
   // 无 slug 或 页面不存在
   if (!slug) return <NotFoundState />
@@ -143,7 +126,6 @@ function WikiPageBySlug() {
   if (page === null) return <NotFoundState />
 
   const frontmatter = (page.frontmatter ?? {}) as Record<string, unknown>
-  const attributes = renderAttributesFromFrontmatter(frontmatter)
   const crumbs = buildBreadcrumbs(slug)
   const resolvedTitle = resolveTextHtml(page.title, liveRegistry, BASE_PATH)
 
@@ -178,9 +160,9 @@ function WikiPageBySlug() {
         </div>
 
         <Breadcrumb crumbs={crumbs} baseHref="/wiki" />
-        <AttributeBox attributes={attributes} />
+        <WikiAttributes frontmatter={frontmatter} />
 
-        <WikiContent content={page.content} className="wiki-body" slug={slug} />
+        <WikiContent content={page.content} className="wiki-body" slug={slug} onHeadings={setHeadings} />
 
         <CommentSection source="wiki" targetId={slug} />
       </article>

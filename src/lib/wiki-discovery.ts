@@ -1,9 +1,10 @@
-import { renderMarkdownWithRegistry } from './markdown'
+import { renderMarkdownWithRegistry } from './markdown-lite'
 import { enhancePersonLinks, replaceWikiLinks, buildWikiLinkIndex, resolveWikiLinkTarget } from './wiki-links'
 import { canonicalPersonSlug, knownTeacherPage } from './person-paths'
 import { resolveText, type PersonEntry, type PersonRegistry, type TeacherEntry } from './people'
 import { BASE_PATH } from './constants'
 import type { WikiPageDocument } from './wiki-api'
+import { wikiAliasValues } from './wiki-frontmatter'
 
 export interface WikiBacklink {
   slug: string
@@ -95,7 +96,7 @@ export function buildWikiTitleSlugMap(
   pages: WikiPageDocument[],
   registry: PersonRegistry,
 ): Record<string, string> {
-  const map: Record<string, string> = {}
+  const map: Record<string, string> = Object.create(null)
   const pageSlugs = new Set(pages.map(page => canonicalSlug(page.slug, registry)))
   const aliasTargets = new Map<string, Set<string>>()
 
@@ -116,6 +117,13 @@ export function buildWikiTitleSlugMap(
     map[page.title] ??= slug
     const resolvedTitle = resolveText(page.title, registry).trim()
     if (resolvedTitle) map[resolvedTitle] ??= slug
+  }
+
+  for (const page of pages) {
+    for(const alias of [...wikiAliasValues(page.frontmatter,'aliases'),...wikiAliasValues(page.frontmatter,'redirects')]) {
+      add(alias,page.slug)
+      if (!Object.hasOwn(map,alias)) map[alias]=canonicalSlug(page.slug,registry)
+    }
   }
 
   for (const person of personAliases(registry, pages)) {
@@ -154,7 +162,21 @@ function internalWikiTarget(href: string, registry: PersonRegistry): string | nu
   return null
 }
 
-const linkedTargetCache = new Map<string, Set<string>>()
+// A parsed link is valid only for this document, title map and person registry.
+const linkedTargetCache = new WeakMap<Record<string,string>, {registry: PersonRegistry; pages: WeakMap<WikiPageDocument, Set<string>>}>()
+type PreparedDiscovery = { registry: PersonRegistry; pages: WikiPageDocument[]; titleSlugMap: Record<string,string>; linkIndex: ReturnType<typeof buildWikiLinkIndex>; people: PersonAlias[] }
+const preparedCache = new WeakMap<WikiPageDocument[], PreparedDiscovery>()
+export function prepareWikiDiscovery(pages: WikiPageDocument[], registry: PersonRegistry, previous?: PreparedDiscovery): PreparedDiscovery {
+  const cached = preparedCache.get(pages)
+  if (cached?.registry === registry) return cached
+  let map = buildWikiTitleSlugMap(pages,registry)
+  // Reuse immutable mapping and its WeakMap-backed document parses when only
+  // page bodies changed. Never retain obsolete documents or registry entries.
+  if (previous?.registry === registry && JSON.stringify(previous.titleSlugMap) === JSON.stringify(map)) map = previous.titleSlugMap
+  const next = {registry,pages,titleSlugMap:map,linkIndex:buildWikiLinkIndex(map),people:personAliases(registry,pages)}
+  preparedCache.set(pages,next)
+  return next
+}
 
 /** Extract real internal links using the same Markdown/person-link pipeline as Wiki pages. */
 export function extractWikiLinkTargets(
@@ -162,12 +184,12 @@ export function extractWikiLinkTargets(
   titleSlugMap: Record<string, string>,
   registry: PersonRegistry,
 ): Set<string> {
-  const mapSignature = Object.keys(titleSlugMap)
-    .sort()
-    .map(key => key + '=' + titleSlugMap[key])
-    .join('|')
-  const cacheKey = page.slug + ':' + page.revision + ':' + page.updated_at + ':' + page.content.length + ':' + mapSignature
-  const cached = linkedTargetCache.get(cacheKey)
+  let scope = linkedTargetCache.get(titleSlugMap)
+  if (!scope || scope.registry !== registry) {
+    scope = {registry,pages:new WeakMap()}
+    linkedTargetCache.set(titleSlugMap,scope)
+  }
+  const cached = scope.pages.get(page)
   if (cached) return cached
 
   const rawHtml = renderMarkdownWithRegistry(
@@ -184,13 +206,10 @@ export function extractWikiLinkTargets(
 
   while ((match = anchorPattern.exec(html)) !== null) {
     const target = internalWikiTarget(match[1] ?? match[2] ?? '', registry)
-    if (target) targets.add(target)
+    if (target) targets.add(titleSlugMap[target] ?? titleSlugMap[target.toLocaleLowerCase()] ?? target)
   }
 
-  linkedTargetCache.set(cacheKey, targets)
-  if (linkedTargetCache.size > 256) {
-    linkedTargetCache.delete(linkedTargetCache.keys().next().value!)
-  }
+  scope.pages.set(page,targets)
   return targets
 }
 
@@ -200,7 +219,7 @@ export function findWikiBacklinks(
   registry: PersonRegistry,
 ): WikiBacklink[] {
   const target = canonicalSlug(currentSlug, registry)
-  const titleSlugMap = buildWikiTitleSlugMap(pages, registry)
+  const { titleSlugMap } = prepareWikiDiscovery(pages,registry)
 
   return pages
     .filter(page => canonicalSlug(page.slug, registry) !== target)
@@ -283,7 +302,7 @@ export function searchWikiPages(
   const parsed = parseSearchQuery(query)
   const value = parsed.value
   const normalized = value.toLocaleLowerCase()
-  const people = personAliases(registry, pages)
+  const {people,titleSlugMap,linkIndex} = prepareWikiDiscovery(pages,registry)
   const matchedPeople = parsed.type === 'per'
     ? []
     : people.filter(person =>
@@ -291,8 +310,6 @@ export function searchWikiPages(
         person.aliases.some(alias => alias.toLocaleLowerCase() === normalized),
       )
 
-  const titleSlugMap = buildWikiTitleSlugMap(pages, registry)
-  const linkIndex = buildWikiLinkIndex(titleSlugMap)
   const targetSlugs = new Set(
     matchedPeople.flatMap(person => person.slug ? [person.slug] : []),
   )

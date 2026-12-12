@@ -98,7 +98,7 @@ export function useCodeMirror({
   useEffect(() => {
     if (!editorView || !onSubmit) return
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if (!e.isComposing && !e.repeat && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault()
         onSubmitRef.current?.()
       }

@@ -63,6 +63,27 @@ function createAssetStore(dir) {
   let skipped = 0;
   let ready;
   let queue = Promise.resolve();
+  // Cache hot small resources in RAM. Large attachments continue to stream.
+  const hot = new Map();
+  const HOT_LIMIT = 32 * 1024 * 1024;
+  const HOT_ITEM = 2 * 1024 * 1024;
+  let hotBytes = 0;
+  function forget(key) {
+    const b=hot.get(key);
+    if(b){hotBytes-=b.length;hot.delete(key);}
+  }
+  function remember(key,b) {
+    if(b.length>HOT_ITEM)return;
+    forget(key);
+    while(hotBytes+b.length>HOT_LIMIT&&hot.size)forget(hot.keys().next().value);
+    hot.set(key,b);hotBytes+=b.length;
+  }
+  function hotRead(key) {
+    const b=hot.get(key);
+    if(b){hot.delete(key);hot.set(key,b);}
+    return b;
+  }
+
   function init() {
     return ready ??= (async () => {
       await fs.mkdir(root, { recursive: true, mode: 0o700 });
@@ -109,12 +130,19 @@ function createAssetStore(dir) {
       if (!Array.isArray(items) || items.length > 20000) throw Error('Invalid resource list');
       return serialized(async()=>{
         if (!enabled) throw Error('Offline synchronization disabled');
-        desired=new Map();
-        skipped=Math.max(0,Math.min(20000,Number(ignored)||0));
-        for(const item of items) {const v=normalize(item);if(v)desired.set(hash(v.url),v);}
+        const oldDesired=desired;
+        const oldSkipped=skipped;
+        const proposed=new Map();
+        const nextSkipped=Math.max(0,Math.min(20000,Number(ignored)||0));
+        for(const item of items) {const v=normalize(item);if(v)proposed.set(hash(v.url),v);}
+        const same=oldSkipped===nextSkipped&&oldDesired.size===proposed.size&&[...proposed].every(([k,v])=>oldDesired.get(k)?.kind===v.kind);
+        if(same)return status();
+        desired=proposed;skipped=nextSkipped;
         const previous=entries;
         const next=Object.fromEntries(Object.entries(previous).filter(([k,v])=>desired.get(k)?.kind===v.kind));
-        await persist(next);
+        try{await persist(next);}
+        catch(e){desired=oldDesired;skipped=oldSkipped;throw e;}
+        for(const k of hot.keys())if(!Object.hasOwn(next,k))forget(k);
         // Only remove orphan files after publishing the new index.
         for (const name of await fs.readdir(root)) if (/^[a-f0-9]{64}(?:\.tmp)?$/.test(name) && !Object.hasOwn(next,name)) await fs.rm(path.join(root,name),{force:true});
         return status();
@@ -132,6 +160,7 @@ function createAssetStore(dir) {
         await fs.writeFile(path.join(root,key+'.tmp'),bytes,{mode:0o600});
         await fs.rename(path.join(root,key+'.tmp'),path.join(root,key));
         await persist({...entries,[key]:meta});
+        if(v.kind!=='attachment')remember(key,Buffer.from(bytes));
         return {...meta,href:prefix+secret+'/'+key};
       });
     },
@@ -150,6 +179,17 @@ function createAssetStore(dir) {
       if (!item || !['GET','HEAD'].includes(req.method)) {res.writeHead(404);res.end();return true;}
       const headers={'Content-Type':item.mime,'Content-Length':item.size,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox",'Cross-Origin-Resource-Policy':'same-origin'};
       if(item.kind==='attachment') headers['Content-Disposition']="attachment; filename*=UTF-8''"+encodeURIComponent(item.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16));
+      if(item.kind!=='attachment'&&item.size<=HOT_ITEM&&req.method==='GET'){
+        let b=hotRead(m[2]);
+        if(!b){
+          b=await fs.readFile(path.join(root,m[2])).catch(()=>null);
+          if(!b||b.length!==item.size){res.writeHead(404);res.end();return true;}
+          // A concurrent plan change may revoke this resource during the read.
+          if(!enabled||entries[m[2]]!==item){res.writeHead(404);res.end();return true;}
+          remember(m[2],b);
+        }
+        res.writeHead(200,headers);res.end(b);return true;
+      }
       const stat=await fs.stat(path.join(root,m[2])).catch(()=>null);
       if(!stat || stat.size!==item.size){res.writeHead(404);res.end();return true;}
       res.writeHead(200,headers);

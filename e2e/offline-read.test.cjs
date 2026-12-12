@@ -7,6 +7,7 @@ const ts = require('typescript');
 const compile = file => ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/'+file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 const source=compile('offline.ts');
 const resources={};
+const wikiFrontmatter={}; vm.runInNewContext(compile('wiki-frontmatter.ts'),{exports:wikiFrontmatter});
 const ghostUsers={}; vm.runInNewContext(compile('ghost-users.ts'),{exports:ghostUsers});
 const document={createElement:()=>{let html='';return {set innerHTML(value){html=value},content:{querySelectorAll(selector){const tag=selector.startsWith('img')?'img':'a',attr=tag==='img'?'src':'href',re=new RegExp('<'+tag+'\\b[^>]*\\b'+attr+'="([^"]*)"[^>]*>(?:([^<]*)</'+tag+'>)?','g');return [...html.matchAll(re)].map(m=>({getAttribute:key=>key===attr?m[1]:null,textContent:m[2]||''}))}}}}};
 vm.runInNewContext(compile('offline-resources.ts'),{exports:resources,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL,AbortSignal,fetch,Uint8Array,document});
@@ -14,7 +15,7 @@ const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',usernam
 function start(online, network) {
   const exports={};
   const navigator={onLine:online};
-  vm.runInNewContext(source,{exports,require:name=>name==='./offline-resources'?resources:name==='./ghost-users'?ghostUsers:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
+  vm.runInNewContext(source,{exports,require:name=>name==='./offline-resources'?resources:name==='./ghost-users'?ghostUsers:name==='./wiki-frontmatter'?wikiFrontmatter:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
   return {exports,navigator};
 }
 function request(api,name,params={}) {return api.offlineFetch('https://example.test/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(params)})}
@@ -100,14 +101,14 @@ test('犇犇全量快照按时间和 ID 游标分页，公告与协议可直接�
  }finally{delete snapshot.benben;delete snapshot.agreements;snapshot.profiles[0].privacy_posts='private'}
 })
 
-test('犇犇和公告正文中的图片、分享附件进入离线资源清单',()=>{
+test('犇犇和公告正文中的图片、分享附件进入离线资源清单',async ()=>{
  const image='https://example.com/benben-image.png'
  const noticeImage='https://example.com/notice-image.png'
  const attachment='https://iiiyoafpzfqxpaqheojg.supabase.co/functions/v1/file-gateway/download/00000000-0000-4000-8000-000000000001'
  snapshot.benben=[{content:'![犇犇图片]('+image+')\n\n[资料附件]('+attachment+')'}]
  snapshot.agreements=[{slug:'notice',content:'![公告图片]('+noticeImage+')'}]
  try{
-  const items=resources.collectResources(snapshot)
+  const items=await resources.collectResources(snapshot)
   assert.ok(items.some(x=>x.url===image&&x.kind==='image'))
   assert.ok(items.some(x=>x.url===noticeImage&&x.kind==='image'))
   assert.ok(items.some(x=>x.url===attachment&&x.kind==='attachment'))
@@ -131,4 +132,48 @@ test('幽灵账号按固定 UUID 排除，重命名不改变身份；旧快照�
     assert.equal(await rpc('get_user_profile_by_id',{p_user_id:ids[0]}),null);
     assert.equal((await rpc('get_forum_post',{p_post_id:'ghost-post'}))[0].title,'保留作品');
   }finally{snapshot.users.splice(-3);snapshot.profiles.splice(-2);snapshot.tags.splice(-2);snapshot.emojiLibraries.splice(-2);snapshot.posts.pop()}
+});
+
+test('离线重定向解析至唯一的正式页面，写操作仍被拒绝',async()=>{
+  snapshot.wiki[0].frontmatter={redirects:['old/wiki-page'],aliases:['别名']};
+  try{const {exports:api}=start(false,async()=>{throw Error('network')});assert.equal((await (await request(api,'get_wiki_page',{p_slug:'old/wiki-page'})).json())[0].slug,'page');assert.equal((await request(api,'set_wiki_subscription',{p_slug:'page',p_mode:'all'})).status,503)}finally{snapshot.wiki[0].frontmatter={}}
+});
+
+test('离线 Wiki 历史按版本分页，动态按完整游标分页，私有订阅及回退不缓存',async()=>{
+  const page=snapshot.wiki[0]
+  const base={page_id:'a',slug:page.slug,title:'wiki',author_id:'u',author_username:'user',reviewer_id:'u',reviewer_username:'user',reason:null,restored_from:null,important:true,frontmatter:{},published_at:'2026-12-08T00:00:00Z'}
+  snapshot.wikiVersions=[{...base,revision:4,kind:'rollback',content:'历史回退',restored_from:2},{...base,revision:3,kind:'edit',content:'曾经修改'},{...base,revision:2,kind:'baseline',content:'基线'}]
+  try{
+    const {exports:api}=start(false,async()=>{throw Error('network')})
+    const rpc=async(name,params={})=>request(api,name,params)
+    assert.deepEqual((await (await rpc('get_wiki_versions',{p_slug:'page',p_limit:1})).json()).map(r=>r.revision),[4])
+    assert.deepEqual((await (await rpc('get_wiki_versions',{p_slug:'page',p_before:4,p_limit:1})).json()).map(r=>r.revision),[3])
+    assert.equal((await (await rpc('get_wiki_version',{p_slug:'page',p_revision:2})).json())[0].content,'基线')
+    assert.deepEqual((await (await rpc('get_wiki_recent_changes',{p_limit:1})).json()).map(r=>r.revision),[4])
+    assert.deepEqual((await (await rpc('get_wiki_recent_changes',{p_before:base.published_at,p_before_page:'a',p_before_revision:4,p_limit:2})).json()).map(r=>r.revision),[3])
+    assert.deepEqual((await (await rpc('get_wiki_recent_changes',{p_kind:'edit',p_author:'u'})).json()).map(r=>r.revision),[3])
+    assert.equal((await rpc('get_wiki_subscriptions')).status,503)
+    assert.equal((await rpc('submit_wiki_rollback',{p_slug:'page',p_revision:2,p_direct:true})).status,503)
+    assert.equal((await rpc('get_user_pending_revision_v2',{p_slug:'page'})).status,503)
+    api.setOfflinePresentation(true)
+    assert.equal((await (await rpc('get_wiki_version',{p_slug:'page',p_revision:2})).json())[0].content,'基线')
+  }finally{delete snapshot.wikiVersions}
+})
+
+
+test('增量快照只替换变化的公开栏目，清空栏目有效，拒绝不完整清单',()=>{
+ const {exports:api}=start(true,async()=>{throw Error('network')});
+ const keys=[...api.offlineSections,'emojiLibraries','wikiAssets','collections','wikiVersions'];
+ const sections=Object.fromEntries(keys.map(k=>[k,snapshot[k]??[]]));
+ const hashes=Object.fromEntries(keys.map(k=>[k,'a'.repeat(64)]));
+ const cold=api.mergeSnapshotDelta(null,{version:1,syncedAt:snapshot.syncedAt,hashes,sections});
+ const hot=api.mergeSnapshotDelta(cold,{version:1,syncedAt:'2026-12-11T00:00:00Z',hashes,sections:{}});
+ assert.equal(api.unchangedSnapshot(cold,hot),true);assert.equal(hot.wiki,cold.wiki);
+ const newHashes={...hashes,posts:'b'.repeat(64)};
+ const changed=api.mergeSnapshotDelta(hot,{version:1,syncedAt:hot.syncedAt,hashes:newHashes,sections:{posts:[]}});
+ assert.equal(changed.posts.length,0);assert.equal(changed.wiki,hot.wiki);assert.equal(api.unchangedSnapshot(hot,changed),false);
+ assert.equal(api.unchangedSnapshot(hot,{...hot,fileStatuses:[{status:'active'}]}),false);
+ assert.throws(()=>api.mergeSnapshotDelta(hot,{version:1,syncedAt:hot.syncedAt,hashes:newHashes,sections:{}}));
+ assert.throws(()=>api.mergeSnapshotDelta(null,{version:1,syncedAt:hot.syncedAt,hashes,sections:{}}));
+ assert.equal(api.snapshotManifest({...cold,wiki:undefined}).wiki,undefined);
 });

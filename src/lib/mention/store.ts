@@ -31,7 +31,7 @@ export async function loadMentionUsers(): Promise<Set<string>> {
     ids = set
     bump()
     return set
-  })()
+  })().finally(() => { loading = null })
   return loading
 }
 

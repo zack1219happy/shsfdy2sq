@@ -1,5 +1,4 @@
 'use client'
-import MarkdownIt from 'markdown-it'
 import { SUPABASE_URL, EXPIRING_FILE_THRESHOLD } from './constants'
 import type { Snapshot } from './offline'
 
@@ -9,7 +8,6 @@ export type ResourceEntry = ResourceSpec & { href:string; size:number; mime:stri
 export type ResourceStatus = { entries:ResourceEntry[]; total:number; skipped:number }
 export const emptyResources = (): ResourceStatus => ({ entries:[],total:0,skipped:0 })
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
-const markdown = new MarkdownIt({html:true,linkify:true})
 const filePath = /^\/functions\/v1\/file-gateway\/download\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/?$/i
 
 export function canonicalResourceUrl(value:string):string|null {
@@ -33,7 +31,10 @@ export function attachmentToken(value:string):string|null {
   try { const u=new URL(value);return u.origin===new URL(SUPABASE_URL).origin ? filePath.exec(u.pathname)?.[1]??null:null } catch{return null}
 }
 
-export function collectResources(snapshot:Snapshot):ResourceSpec[] {
+export async function collectResources(snapshot:Snapshot):Promise<ResourceSpec[]> {
+  // Only the desktop sync path needs a full Markdown scan.
+  const { default: MarkdownIt } = await import('markdown-it')
+  const markdown = new MarkdownIt({html:true,linkify:true})
   const result=new Map<string,ResourceSpec>()
   function add(raw:unknown,kind:ResourceKind,name?:string) {
     if(typeof raw!=='string')return

@@ -8,8 +8,8 @@ import FortuneCard from '@/components/FortuneCard'
 import BenbenSection from '@/components/BenbenSection'
 import { UserName } from '@/components/UserName'
 import { fetchForumPosts } from '@/lib/api/forum'
-import { fetchPlazaFeed } from '@/lib/api/plaza'
-import { getUnreadCount } from '@/lib/api/notifications'
+import { fetchPlazaFeed, normalizePlazaFeedRows } from '@/lib/api/plaza'
+import { useUnreadCounts } from '@/lib/unread-store'
 import { fetchAgreementPage } from '@/lib/agreement-api'
 import { getSession } from '@/lib/auth'
 import { isOfflineConnection } from '@/lib/offline'
@@ -21,7 +21,9 @@ import { titleSlugMap } from '@/data/person-registry'
 import { BASE_PATH } from '@/lib/constants'
 import styles from '@/styles/home.module.css'
 
-let cachedHome: { userId: string; posts: ForumPost[]; articles: PlazaFeedItem[]; following: Set<string> } | null = null
+let cachedHome: { userId: string; posts: ForumPost[]; articles: PlazaFeedItem[]; following: Set<string>; announcement: string | null } | null = null
+if (typeof window !== 'undefined') window.addEventListener('user-session-changed', () => { cachedHome = null })
+
 
 export default function HomePage() {
   const [session] = useState(getSession)
@@ -29,9 +31,9 @@ export default function HomePage() {
   const [posts, setPosts] = useState<ForumPost[]>(() => cached?.posts ?? [])
   const [articles, setArticles] = useState<PlazaFeedItem[]>(() => cached?.articles ?? [])
   const [following, setFollowing] = useState<Set<string>>(() => cached?.following ?? new Set())
-  const [announcement, setAnnouncement] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState<string | null>(() => cached?.announcement ?? null)
   const [announcementExpanded, setAnnouncementExpanded] = useState(false)
-  const [unread, setUnread] = useState<number | null>(null)
+  const {notice:unread} = useUnreadCounts()
   const [loading, setLoading] = useState(() => !cached)
   const [failed, setFailed] = useState<string[]>([])
   const [attempt, setAttempt] = useState(0)
@@ -39,33 +41,54 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true
-    const next = { userId: session?.userId ?? '', posts: [] as ForumPost[], articles: [] as PlazaFeedItem[], following: new Set<string>() }
-    const tasks = [
-      fetchForumPosts().then(rows => { next.posts = [...rows].sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, HOME_PREVIEW_SIZE); if (active) setPosts(next.posts) }),
-      fetchPlazaFeed(undefined, undefined, HOME_PREVIEW_SIZE, 0, false, false, 'created_at:desc', true).then(rows => { next.articles = rows; if (active) setArticles(rows) }),
-      (async () => {
-        if (!session || isOfflineConnection()) return
-        const { data, error } = await supabase.rpc('get_user_following', { p_username: session.username })
-        if (error) throw error
-        next.following = new Set((data ?? []).map((row: { id: string }) => row.id))
-        if (active) setFollowing(next.following)
-      })(),
-    ]
-    void Promise.allSettled(tasks).then(results => {
+    const next = { userId: session?.userId ?? '', posts: [] as ForumPost[], articles: [] as PlazaFeedItem[], following: new Set<string>(), announcement: null as string | null }
+    const accept = () => {
+      if (!active) return
+      setPosts(next.posts);setArticles(next.articles);setFollowing(next.following);setAnnouncement(next.announcement)
+      if (session) cachedHome = next
+      setFailed([]);setLoading(false)
+    }
+    const load = async () => {
+      // The aggregated endpoint delegates to the original visibility-checked
+      // RPCs. Legacy deployments, offline clients and partial failures retain
+      // the individual fallback requests and their independent error states.
+      if (session && !isOfflineConnection()) {
+        try {
+          const {data,error} = await supabase.rpc('get_home_overview',{p_limit:HOME_PREVIEW_SIZE})
+          if (error || !data || !Array.isArray(data.forum) || !Array.isArray(data.plaza) || !Array.isArray(data.following)) throw new Error(error?.message ?? 'invalid overview')
+          next.posts = data.forum as ForumPost[]
+          next.articles = normalizePlazaFeedRows(data.plaza)
+          next.following = new Set(data.following.map((row:{id:string})=>row.id))
+          next.announcement = typeof data.announcement === 'string' ? data.announcement : ''
+          accept()
+          return
+        } catch { /* use independent legacy reads */ }
+      }
+      if (!active) return
+      const tasks = [
+        fetchForumPosts().then(rows => { next.posts = [...rows].sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, HOME_PREVIEW_SIZE); if (active) setPosts(next.posts) }),
+        fetchPlazaFeed(undefined, undefined, HOME_PREVIEW_SIZE, 0, false, false, 'created_at:desc', true).then(rows => { next.articles = rows; if (active) setArticles(rows) }),
+        (async () => {
+          if (!session || isOfflineConnection()) return
+          const { data, error } = await supabase.rpc('get_user_following', { p_username: session.username })
+          if (error) throw error
+          next.following = new Set((data ?? []).map((row: { id: string }) => row.id))
+          if (active) setFollowing(next.following)
+        })(),
+        fetchAgreementPage('notice').then(page => { next.announcement = page?.content ?? ''; if (active) setAnnouncement(next.announcement) }).catch(() => { if (active) setAnnouncement('') }),
+      ]
+      const results = await Promise.allSettled(tasks)
       if (!active) return
       if (session && results.every(result => result.status === 'fulfilled')) cachedHome = next
-      setFailed(results.flatMap((r,i) => r.status === 'rejected' ? [['论坛','文章广场','关注'][i]] : []))
+      setFailed(results.flatMap((r,i) => r.status === 'rejected' ? [['论坛','文章广场','关注','公告'][i]] : []))
       setLoading(false)
-    })
+    }
+    void load()
     return () => { active = false }
   }, [attempt, session])
 
   useEffect(() => {
     let active = true
-    void fetchAgreementPage('notice').then(page => { if (active) setAnnouncement(page?.content ?? '') }).catch(() => { if (active) setAnnouncement('') })
-    const updateUnread = () => { if (isOfflineConnection() || !session) return; void getUnreadCount().then(n => { if (active) setUnread(n) }).catch(() => {}) }
-    updateUnread()
-    window.addEventListener('new-notification', updateUnread)
     const entries = Object.entries(titleSlugMap).filter(([,slug]) => slug !== 'people')
     const picks: { title: string; slug: string }[] = []
     while (entries.length && picks.length < 3) {
@@ -74,7 +97,7 @@ export default function HomePage() {
     }
     // defer client-only random selection until after hydration
     void Promise.resolve().then(() => { if (active) setRandomPages(picks) })
-    return () => { active = false; window.removeEventListener('new-notification', updateUnread) }
+    return () => { active = false }
   }, [session])
 
   const popular = [...posts].filter(p => p.comment_count > 0).sort((a,b) => b.comment_count - a.comment_count || Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,3)

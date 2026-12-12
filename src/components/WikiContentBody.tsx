@@ -16,7 +16,9 @@ import { useCodeCopy } from '@/lib/useCodeCopy'
 import { useMentionHydration } from '@/components/MentionHydrator'
 import { useEmojiLibrary, useContentContextVersion } from '@/lib/emoji/use-emoji-context'
 import { useEmojiContextMenu } from '@/lib/emoji/use-emoji-context-menu'
-import SandboxBox from './SandboxBox'
+import dynamic from 'next/dynamic'
+import type { Heading } from '@/lib/markdown-core'
+const SandboxBox = dynamic(() => import('./SandboxBox'), { ssr: false, loading: () => <p role="status">加载沙盒…</p> })
 import { createSandboxPlaceholderPattern } from '@/lib/md-plugins/sandbox-block'
 import { hydrateFileLinks } from '@/lib/file-links'
 
@@ -38,6 +40,7 @@ export interface WikiContentProps {
      * 不传（wiki 页面等无主内容）则不解析表情语法。
      */
     contextUserId?: string | null
+    onHeadings?: (headings: Heading[]) => void
 }
 
 /** 分割后的内容片段 */
@@ -56,7 +59,7 @@ type Segment = HtmlSegment | SandboxSegment
  * - 代码块复制按钮
  * - ```sandbox 块：安全模式→代码块，JS 模式→<iframe srcdoc>（组件级隔离，不参与 innerHTML）
  */
-export default function WikiContentBody({ content, format = 'markdown', className, titleSlugMap: propMap, slug, noSanitize, sandboxScope, contextUserId, renderMarkdownWithRegistry }: WikiContentProps & { renderMarkdownWithRegistry: typeof MarkdownRenderer }) {
+export default function WikiContentBody({ content, format = 'markdown', className, titleSlugMap: propMap, slug, noSanitize, sandboxScope, contextUserId, onHeadings, renderMarkdownWithRegistry }: WikiContentProps & { renderMarkdownWithRegistry: typeof MarkdownRenderer }) {
     const ref = useRef<HTMLDivElement>(null)
     // 表情库 / 用户名白名单就绪后重渲染
     const ctxVersion = useContentContextVersion()
@@ -69,12 +72,14 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
     const [prevSlug, setPrevSlug] = useState(slug)
     if (prevSlug !== slug) {
         setPrevSlug(slug)
-        if (!slug) setAssetMap(null)
+        setAssetMap(null)
     }
+
+    const needsPageAssets = content.includes('_assets/')
 
     // 从 DB 加载当前页面的图片 base64（向上遍历父 slug）
     useEffect(() => {
-        if (!slug) return
+        if (!slug || !needsPageAssets) return
         let cancelled = false
         const segments = slug.split('/')
         ;(async () => {
@@ -89,7 +94,7 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
             if (!cancelled) setAssetMap(merged.size > 0 ? merged : null)
         })()
         return () => { cancelled = true }
-    }, [slug])
+    }, [slug, needsPageAssets])
 
     // 运行时刷新：数据库里新增的页面也能立刻被 [[...]] 解析到
     const liveTitleSlugMap = useWikiLinkSource(defaultTitleSlugMap)
@@ -137,6 +142,15 @@ export default function WikiContentBody({ content, format = 'markdown', classNam
         if (!root) return
         void hydrateFileLinks(root)
     }, [html])
+
+    // The actual DOM is authoritative for TOC anchors, including person links,
+    // headings with formatted text and the renderer's duplicate-id handling.
+    useEffect(() => {
+        if (!onHeadings || !ref.current) return
+        onHeadings(Array.from(ref.current.querySelectorAll<HTMLElement>('h2[id],h3[id]'), node => ({
+            id: node.id, text: node.textContent?.trim() ?? '', level: Number(node.tagName.slice(1)),
+        })))
+    }, [html, onHeadings])
 
     // ---- callout details open state persistence ----
     const detailsStateRef = useRef<Record<string, boolean>>({})

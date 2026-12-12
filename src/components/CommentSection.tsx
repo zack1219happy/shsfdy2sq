@@ -320,6 +320,8 @@ function CommentForm({
   onClearReply: () => void
 }) {
   const [content, setContent] = useState('')
+  const [editorOpen,setEditorOpen] = useState(false)
+  if (replyTarget && !editorOpen) setEditorOpen(true)
   const [submitting, setSubmitting] = useState(false)
   const replyName = useUserById(replyTarget?.authorId)?.username ?? replyTarget?.author
 
@@ -350,13 +352,14 @@ function CommentForm({
       )}
 
       <div className={commentStyles.editorWrap}>
-        <MarkdownEditor
+        {editorOpen ? <MarkdownEditor
+          autoFocus
           value={content}
           onChange={setContent}
           config={{ preview: false, fullScreen: false, scrollSync: false }}
           className={commentStyles.editorWrapInner}
           previewClassName={commentStyles.editorPreviewContent}
-        />
+        /> : <button type="button" className={commentStyles.editorActivate} onClick={()=>setEditorOpen(true)}>撰写评论…</button>}
       </div>
 
       <button className={commentStyles.submitBtn} type="button" onClick={handleSubmit} disabled={submitting || !content.trim()}>

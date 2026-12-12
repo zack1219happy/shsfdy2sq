@@ -3,37 +3,31 @@
 import { useEffect, useRef, useState } from 'react'
 import type { WikiContentProps } from './WikiContentBody'
 import type { renderMarkdownWithRegistry } from '@/lib/markdown'
-import { getMarkdownFeatures, isLiteralMarkdownParagraph, MARKDOWN_MATH, MARKDOWN_CODE } from '@/lib/markdown-loading'
+import { getMarkdownFeatures, isLiteralMarkdownParagraph } from '@/lib/markdown-loading'
+import { loadMarkdownEngine } from '@/lib/markdown-engine'
 
 type Renderer = typeof renderMarkdownWithRegistry
 type Body = typeof import('./WikiContentBody').default
-type Loaded = { Body: Body; renderer: Renderer; features: number }
+export type Loaded = { Body: Body; renderer: Renderer; features: number }
 
 const ready = new Map<number, Loaded>()
 const pending = new Map<number, Promise<Loaded>>()
 
-function covers(available: number, required: number) {
+export function covers(available: number, required: number) {
   return (available & required) === required
 }
 
-function getLoaded(features: number) {
+export function getLoaded(features: number) {
   return [...ready.values()].find(value => covers(value.features, features))
 }
 
-function loadRenderer(features: number): Promise<Loaded> {
+export function loadRenderer(features: number): Promise<Loaded> {
   const loaded = getLoaded(features)
   if (loaded) return Promise.resolve(loaded)
   const inflight = [...pending.entries()].find(([mask]) => covers(mask, features))?.[1]
   if (inflight) return inflight
 
-  const engine = features === 0
-    ? import('@/lib/markdown-lite').then(mod => mod.renderMarkdownWithRegistry)
-    : Promise.all([
-        import('@/lib/markdown-core'),
-        features & MARKDOWN_MATH ? import('@/lib/markdown-math') : null,
-        features & MARKDOWN_CODE ? import('@/lib/markdown-highlight') : null,
-      ]).then(([core, math, code]) =>
-        core.createMarkdownRenderer({ ...math?.mathExtensions, ...code?.highlightExtensions }).renderMarkdownWithRegistry)
+  const engine = loadMarkdownEngine(features).then(value => value.renderMarkdownWithRegistry)
 
   const task = Promise.all([import('./WikiContentBody'), engine]).then(([body, renderer]) => {
     const result = { Body: body.default, renderer, features }

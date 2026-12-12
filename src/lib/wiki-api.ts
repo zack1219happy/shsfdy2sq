@@ -7,6 +7,13 @@
 import { supabase } from './supabase'
 import { canonicalPersonSlug } from './person-paths'
 
+/** Sidebar invalidation after an approved change. */
+export const WIKI_NAV_UPDATED = 'wiki-nav-updated'
+
+function notifyWikiNavUpdated() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(WIKI_NAV_UPDATED))
+}
+
 // ── 类型 ──
 
 export interface WikiPage {
@@ -47,13 +54,18 @@ export interface MyPendingRevision {
 
 /** 指定页面的我的待审核修订（get_user_pending_revision 行） */
 export interface UserPendingRevision {
+  restore_version?: number | null
+  change_reason?: string | null
   id: string
   title: string
   content: string
+  frontmatter: Record<string, unknown>
   created_at: string
 }
 
 export interface RevisionDetail {
+  restore_version?: number | null
+  change_reason?: string | null
   id: string
   slug: string
   page_title: string
@@ -115,7 +127,7 @@ export async function fetchPendingRevisions(): Promise<WikiRevision[]> {
 // ── 获取修订详情（admin） ──
 
 export async function fetchRevisionDetail(id: string): Promise<RevisionDetail | null> {
-  const { data, error } = await supabase.rpc('get_revision_detail', { p_revision_id: id })
+  const { data, error } = await supabase.rpc('get_revision_detail_v2', { p_revision_id: id })
   if (error) throw new Error('获取修订详情失败: ' + error.message)
   return (data as RevisionDetail[])?.[0] ?? null
 }
@@ -144,6 +156,7 @@ export async function approveWikiRevision(
     p_points: opts?.points ?? 0,
   })
   if (error) throw new Error('批准失败: ' + error.message)
+  if (data) notifyWikiNavUpdated()
   return data as boolean
 }
 
@@ -167,7 +180,7 @@ export async function rejectWikiRevision(
 // ── 获取指定页面的自己的 pending ──
 
 export async function fetchUserPendingRevision(slug: string): Promise<UserPendingRevision | null> {
-  const { data, error } = await supabase.rpc('get_user_pending_revision', { p_slug: slug })
+  const { data, error } = await supabase.rpc('get_user_pending_revision_v2', { p_slug: slug })
   if (error) throw new Error('获取我的待审核失败: ' + error.message)
   return (data as UserPendingRevision[])?.[0] ?? null
 }
@@ -290,15 +303,17 @@ export async function fetchPageRequestDetail(id: string): Promise<PageRequestDet
 /** 批准页面请求（admin）；p_points 为提交者的奖励积分，和建页面 + 发通知同事务 */
 export async function approvePageRequest(
   requestId: string,
-  opts?: { title?: string; content?: string; points?: number },
+  opts?: { title?: string; content?: string; points?: number; frontmatter?: Record<string, unknown> },
 ): Promise<boolean> {
-  const { data, error } = await supabase.rpc('approve_wiki_page_request', {
+  const { data, error } = await supabase.rpc(opts?.frontmatter ? 'approve_wiki_page_request_with_frontmatter' : 'approve_wiki_page_request', {
+    ...(opts?.frontmatter ? { p_frontmatter: opts.frontmatter } : {}),
     p_request_id: requestId,
     p_title: opts?.title ?? null,
     p_content: opts?.content ?? null,
     p_points: opts?.points ?? 0,
   })
   if (error) throw new Error('批准失败: ' + error.message)
+  if (data) notifyWikiNavUpdated()
   return data as boolean
 }
 

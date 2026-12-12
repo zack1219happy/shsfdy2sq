@@ -7,6 +7,17 @@ import { getUnreadDmCount } from '../src/lib/api/dm'
 import { getFileLinkStatuses } from '../src/lib/api/files'
 import { loadPersonRegistry } from '../src/lib/person-registry-source'
 
+// Supabase RPC builders are awaitable and support attaching an AbortSignal.
+function mockAbortableRpc<T>(handler: (name: string) => Promise<T>): typeof supabase.rpc {
+  return ((name: string) => {
+    const result = handler(name)
+    return Object.assign(result, { abortSignal: (signal: AbortSignal) => {
+      expect(signal).toBeInstanceOf(AbortSignal)
+      return result
+    } })
+  }) as unknown as typeof supabase.rpc
+}
+
 test('认证存储键遵循 Supabase 原有格式', () => {
   expect(AUTH_STORAGE_PREFIX).toBe('sb-' + new URL(SUPABASE_URL).hostname.split('.')[0])
 })
@@ -74,7 +85,7 @@ test('费用说明仍然采用原有额度和模型倍率', async () => {
   expect(serviceFeeToPoints(3)).toBe(600)
 })
 
-test('会话检查合并请求、五分钟内复用、临时故障不退登、封禁后清除会话', async () => {
+test('会话检查合并请求、一分钟内复用、临时故障不退登、封禁后清除会话', async () => {
   const { tryRestoreSessionFromAuth, getSession, clearStoredSession, SESSION_KEY, SESSION_CHECK_INTERVAL_MS } = await import('../src/lib/auth')
   const { AuthSessionMissingError } = await import('@supabase/supabase-js')
   const originalRpc = supabase.rpc
@@ -116,12 +127,12 @@ test('会话检查合并请求、五分钟内复用、临时故障不退登、�
       if (mode === 'invalid') return { data: { user: null }, error: new AuthSessionMissingError() }
       return { data: { user }, error: null }
     }) as unknown as typeof supabase.auth.getUser
-    supabase.rpc = (async (name: string) => {
+    supabase.rpc = mockAbortableRpc(async (name: string) => {
       rpcCalls++
       expect(name).toBe('get_current_session_state_v2')
       if (mode === 'rpc-error') return { data: null, error: { message: 'temporary database failure' } }
       return { data: mode === 'missing' ? [] : [{ ...row, banned_until: mode === 'banned' ? until : null }], error: null }
-    }) as unknown as typeof supabase.rpc
+    })
     supabase.auth.signOut = (async () => { signOutCalls++; return { error: null } }) as typeof supabase.auth.signOut
 
     await Promise.all([tryRestoreSessionFromAuth(), tryRestoreSessionFromAuth(), tryRestoreSessionFromAuth()])
@@ -159,11 +170,14 @@ test('会话检查合并请求、五分钟内复用、临时故障不退登、�
     seed()
     mode = 'normal'
     let finish: (() => void) | undefined
-    supabase.rpc = (() => new Promise(resolve => {
+    let markStarted!: () => void
+    const started = new Promise<void>(resolve => { markStarted = resolve })
+    supabase.rpc = mockAbortableRpc(() => new Promise(resolve => {
       finish = () => resolve({ data: [{ ...row, banned_until: null }], error: null })
-    })) as unknown as typeof supabase.rpc
+      markStarted()
+    }))
     const pending = tryRestoreSessionFromAuth(true)
-    await Promise.resolve()
+    await started
     expect(finish).toBeDefined()
     clearStoredSession()
     finish!()
@@ -198,12 +212,12 @@ test('被封账号的延迟登出不能清除下一账号会话', async () => {
     store.set(SESSION_KEY,JSON.stringify({userId:a,username:'a',name:'A',studentId:'001',role:'user',loginTime:new Date().toISOString()}))
     supabase.auth.getUser=(async()=>({data:{user:{id:a}},error:null})) as unknown as typeof supabase.auth.getUser
     supabase.auth.signOut=(()=>new Promise(resolve=>{release=()=>resolve({error:null})})) as typeof supabase.auth.signOut
-    supabase.rpc=(async(name:string)=>{
+    supabase.rpc=mockAbortableRpc(async(name:string)=>{
       if(name==='get_current_session_state_v2')return {data:[{id:a,username:'a',name:'A',student_id:'001',role:'user',banned_until:expiry,ban_reason:'**原因**'}],error:null}
       expect(name).toBe('login_v2')
       attempted=true
       return {data:[{id:b,username:'b',name:'B',student_id:'002',role:'user',has_password:true,login_status:'success',banned_until:null}],error:null}
-    }) as unknown as typeof supabase.rpc
+    })
     supabase.auth.signInWithPassword=(async()=>({data:{user:{id:b},session:{access_token:'fixture-b'}},error:null})) as unknown as typeof supabase.auth.signInWithPassword
     globalThis.fetch=(async()=>new Response(JSON.stringify({ip:'192.0.2.2'}),{status:200})) as typeof fetch
     const notice=new Promise<unknown>(resolve=>events.addEventListener('user-session-changed',e=>resolve((e as CustomEvent).detail.ban),{once:true}))

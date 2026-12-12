@@ -13,24 +13,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - id: targets
+        shell: bash
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json, os
+          pre = "-" in os.environ["GITHUB_REF_NAME"]
+          targets = [
+            dict(os="windows-latest", platform="win", arch="x64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --win portable nsis --x64 --publish never"),
+            dict(os="ubuntu-24.04-arm", platform="linux", arch="arm64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --linux deb --arm64 --publish never"),
+          ]
+          if pre:
+              targets.append(dict(os="ubuntu-24.04", platform="webview", arch="x64", command="python3 desktop-webview/build.py"))
+          else:
+              targets.append(dict(os="ubuntu-24.04", platform="linux", arch="x64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --linux deb --x64 --publish never"))
+          print("matrix=" + json.dumps({"include": targets}, separators=(",", ":")))
+          PYTHON
+
   build:
+    needs: plan
     name: Build ${{ matrix.platform }}_${{ matrix.arch }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: win
-            arch: x64
-            command: npx electron-builder --win portable nsis --x64 --publish never
-          - os: ubuntu-24.04
-            platform: linux
-            arch: x64
-            command: npx electron-builder --linux deb --x64 --publish never
-          - os: ubuntu-24.04-arm
-            platform: linux
-            arch: arm64
-            command: npx electron-builder --linux deb --arm64 --publish never
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
@@ -59,11 +69,27 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
 
+      - name: Setup Go for WebView2
+        if: matrix.platform == 'webview'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-webview/go.mod
+          cache-dependency-path: desktop-webview/go.sum
+
       - name: Prepare community application icon
+        if: matrix.platform != 'webview'
         run: node build_scripts/prepare-app-icon.js
 
       - name: Package desktop application
         run: ${{ matrix.command }}
+
+      - name: Verify and stage WebView2 package
+        if: matrix.platform == 'webview'
+        shell: bash
+        run: |
+          (cd desktop-webview && go test ./...)
+          mkdir -p "release/$GITHUB_REF_NAME"
+          cp release/portable-perf/community-webview2-preview.exe "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-webview_x64.exe"
 
       - name: Normalize Linux x64 artifact name
         if: matrix.platform == 'linux' && matrix.arch == 'x64'
@@ -90,7 +116,7 @@ jobs:
           retention-days: 1
 
   publish:
-    name: Publish stable release
+    name: Publish release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -113,18 +139,25 @@ jobs:
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
           version="${tag#v}"
-          for platform in win_x64 win_x64-setup linux_x64 linux_arm64; do
+          platforms=(win_x64 win_x64-setup linux_arm64)
+          if [[ "$version" == *-* ]]; then
+            platforms+=(webview_x64)
+            release_flags=(--prerelease --latest=false)
+          else
+            platforms+=(linux_x64)
+            release_flags=(--prerelease=false --latest)
+          fi
+          assets=()
+          for platform in "${platforms[@]}"; do
             ext=deb
-            if [[ "$platform" = win_* ]]; then ext=exe; fi
-            mv "release-assets/上中二旦社区-$version-$platform.$ext" "release-assets/shangzhongerdan-community-$version-$platform.$ext"
+            if [[ "$platform" = win_* || "$platform" = webview_* ]]; then ext=exe; fi
+            original="上中二旦社区-$version-$platform.$ext"
+            filename="shangzhongerdan-community-$version-$platform.$ext"
+            mv "release-assets/$original" "release-assets/$filename"
+            assets+=("release-assets/$filename#$original")
           done
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --title "上中二旦社区 $version" --notes-file "docs/releases/$version.md" --draft --verify-tag
           fi
-          gh release upload "$tag" \
-            "release-assets/shangzhongerdan-community-$version-win_x64.exe#上中二旦社区-$version-win_x64.exe" \
-            "release-assets/shangzhongerdan-community-$version-win_x64-setup.exe#上中二旦社区-$version-win_x64-setup.exe" \
-            "release-assets/shangzhongerdan-community-$version-linux_x64.deb#上中二旦社区-$version-linux_x64.deb" \
-            "release-assets/shangzhongerdan-community-$version-linux_arm64.deb#上中二旦社区-$version-linux_arm64.deb" \
-            --clobber
-          gh release edit "$tag" --title "上中二旦社区 $version" --notes-file "docs/releases/$version.md" --draft=false --prerelease=false --latest
+          gh release upload "$tag" "${assets[@]}" --clobber
+          gh release edit "$tag" --title "上中二旦社区 $version" --notes-file "docs/releases/$version.md" --draft=false "${release_flags[@]}"

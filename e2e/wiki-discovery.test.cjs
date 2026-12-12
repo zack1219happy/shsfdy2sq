@@ -55,7 +55,7 @@ function resolveText(text, people) {
 }
 
 const mocks = {
-  './markdown': {
+  './markdown-lite': {
     renderMarkdownWithRegistry: content => content,
   },
   './wiki-links': {
@@ -79,6 +79,9 @@ const mocks = {
   './constants': { BASE_PATH: '' },
 };
 
+const wikiFrontmatter={};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname,'../src/lib/wiki-frontmatter.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:wikiFrontmatter});
+mocks['./wiki-frontmatter']=wikiFrontmatter;
 const outputExports = {};
 vm.runInNewContext(source, {
   exports: outputExports,
@@ -149,4 +152,12 @@ test('没有独立教师页时，搜索仍按缩写区分教师，教师索引�
     Array.from(outputExports.findWikiBacklinks('people/teachers', genericPages, genericRegistry), page => page.slug),
     ['notes/math', 'notes/english'],
   );
+});
+
+test('审核后的名称别名与重定向路径统一归入正式页面',()=>{
+  const fixture=[...pages,{slug:'new/path',title:'正式页面',frontmatter:{aliases:['另外的名字'],redirects:['old/path']},content:'目标正文',revision:2,updated_at:'b'},{slug:'link-source',title:'引用',frontmatter:{},content:'[[另外的名字]] [[old/path]]',revision:1,updated_at:'b'}];
+  const map=outputExports.buildWikiTitleSlugMap(fixture,registry);
+  assert.equal(map['另外的名字'],'new/path');assert.equal(map['old/path'],'new/path');
+  assert.equal(outputExports.searchWikiPages('另外的名字',fixture,registry)[0].slug,'new/path');
+  assert.ok(outputExports.findWikiBacklinks('new/path',fixture,registry).some(x=>x.slug==='link-source'));
 });

@@ -8,6 +8,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
+import WikiIconPicker from '@/components/WikiIconPicker'
+import { wikiAliasError, wikiMetadataPatch } from '@/lib/wiki-frontmatter'
+import WikiAliasesEditor from '@/components/WikiAliasesEditor'
 import { getSession, tryRestoreSessionFromAuth } from '@/lib/auth'
 import { submitPageRequest, fetchAllWikiPages, type WikiPageNav } from '@/lib/wiki-api'
 import { registry, titleSlugMap as staticTitleMap } from '@/data/person-registry'
@@ -109,6 +112,9 @@ export default function WikiCreatePage() {
   const [title, setTitle] = useState('')
   const [titleManuallySet, setTitleManuallySet] = useState(false)  // 用户是否手动改过标题
   const [content, setContent] = useState('')
+  const [icon, setIcon] = useState('')
+  const [aliases,setAliases] = useState('')
+  const [redirects,setRedirects] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -213,6 +219,8 @@ export default function WikiCreatePage() {
   const handleSubmit = useCallback(async () => {
     revealAll()
     if (pathError || titleError || submitting) return
+    const aliasError = wikiAliasError(aliases,redirects)
+    if(aliasError){setError(aliasError);return}
     // slug 只允许字母数字中文连字符下划线斜杠
     if (!slug.match(/^[a-zA-Z0-9一-鿿_-]+(\/[a-zA-Z0-9一-鿿_-]+)*$/)) {
       setError('页面路径包含非法字符，仅支持字母、数字、中文、连字符和下划线')
@@ -221,7 +229,7 @@ export default function WikiCreatePage() {
     setSubmitting(true)
     setError(null)
     try {
-      await submitPageRequest(slug.trim(), title.trim(), content.trim())
+      await submitPageRequest(slug.trim(), title.trim(), content.trim(), wikiMetadataPatch(icon,aliases,redirects))
       showWarningToast('新建页面请求已提交审核 ✅')
       setSuccess(true)
     } catch (e) {
@@ -229,7 +237,7 @@ export default function WikiCreatePage() {
     } finally {
       setSubmitting(false)
     }
-  }, [slug, title, content, submitting, pathError, titleError, revealAll])
+  }, [slug, title, content, icon, aliases, redirects, submitting, pathError, titleError, revealAll])
 
   if (!session) {
     return (
@@ -386,6 +394,8 @@ export default function WikiCreatePage() {
         </div>
 
         <FieldError error={titleError} visible={showTitleError} />
+        <WikiAliasesEditor aliases={aliases} redirects={redirects} onAliases={setAliases} onRedirects={setRedirects} />
+        <WikiIconPicker value={icon} onChange={setIcon} />
         {/* 内容编辑器 */}
         <div className={forumStyles.editorWrapper}>
           <MarkdownEditor

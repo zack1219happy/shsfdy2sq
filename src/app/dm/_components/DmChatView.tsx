@@ -44,7 +44,6 @@ export default function DmChatView({
     } | null>(null)
     const [failedIds, setFailedIds] = useState<string[]>([])
     const [sendError, setSendError] = useState<string | null>(null)
-    const [editorKey, setEditorKey] = useState(0)
     const listRef = useRef<HTMLDivElement | null>(null)
     // 右键表情：加入我的表情 / 添加整包 / 管理员解禁
     const emojiMenu = useEmojiContextMenu(listRef)
@@ -190,7 +189,6 @@ export default function DmChatView({
             },
         ])
         setInput('')
-        setEditorKey((k) => k + 1)
         setSendError(null)
         window.dispatchEvent(new CustomEvent('dm-new-message'))
         window.dispatchEvent(new CustomEvent('new-dm'))
@@ -288,7 +286,7 @@ export default function DmChatView({
             </div>
 
             {/* 输入区 */}
-            <DmComposer value={input} onChange={setInput} onSubmit={handleSend} resetKey={editorKey} />
+            <DmComposer value={input} onChange={setInput} onSubmit={handleSend} />
             {emojiMenu}
 
             {/* 右键菜单 */}

@@ -28,6 +28,21 @@ function within(root, file) {
 
 function createServer(staticDir, serveResource) {
   const root = fs.realpathSync(staticDir);
+  // The packaged static export is immutable for the lifetime of this process.
+  const cached = new Map();
+  const pending = new Map();
+  const MAX_BYTES = 32 * 1024 * 1024;
+  let cachedBytes = 0;
+  function serveStatic(res, method, entry) {
+    res.writeHead(200, {
+      'Content-Type': entry.mime,
+      'Content-Length': entry.data.length,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-cache',
+    });
+    res.end(method === 'HEAD' ? undefined : entry.data);
+  }
+
   return http.createServer(async (req, res) => {
     const reply = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
@@ -64,6 +79,12 @@ function createServer(staticDir, serveResource) {
       return real;
     }
     try {
+      const key = pathname;
+      if (cached.has(key)) return serveStatic(res, req.method, cached.get(key));
+      if (pending.has(key)) {
+        const entry = await pending.get(key);
+        if (entry) return serveStatic(res, req.method, entry);
+      }
       let status = 200;
       let file;
       try {
@@ -79,6 +100,19 @@ function createServer(staticDir, serveResource) {
         }
         if (!file) return reply(404, 'Not Found');
       }
+      // Coalesce concurrent reads once the real path has passed containment checks.
+      let task = pending.get(key);
+      if (!task && status === 200) {
+        task = fs.promises.readFile(file).then(data => {
+          const entry = {data, mime: MIME_TYPES[path.extname(file)] || 'application/octet-stream'};
+          if (cachedBytes + data.length <= MAX_BYTES && cached.size < 4096) {cached.set(key,entry);cachedBytes+=data.length;}
+          return entry;
+        });
+        pending.set(key,task);
+        try { return serveStatic(res,req.method,await task); }
+        finally { pending.delete(key); }
+      }
+      if (task) return serveStatic(res,req.method,await task);
       const data = await fs.promises.readFile(file);
       res.writeHead(status, {
         'Content-Type': MIME_TYPES[path.extname(file)] || 'application/octet-stream',

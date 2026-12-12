@@ -121,6 +121,7 @@ export function createMarkdownRenderer(extensions: MarkdownExtensions = {}) {
     }
 
     mdCache.set(key, md)
+    if (mdCache.size > 128) mdCache.delete(mdCache.keys().next().value!)
     return md
   }
 

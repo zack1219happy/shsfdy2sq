@@ -9,6 +9,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
+import WikiContent from '@/components/WikiContent'
+import { wikiHistoryHref } from '@/lib/wiki-collaboration'
+import Link from 'next/link'
+import WikiIconPicker from '@/components/WikiIconPicker'
+import { proposedWikiIcon, wikiIcon, proposedWikiAliasText, wikiAliasText, wikiAliasError, wikiMetadataPatch } from '@/lib/wiki-frontmatter'
+import WikiAliasesEditor from '@/components/WikiAliasesEditor'
 import { UserName } from '@/components/UserName'
 import { getSession } from '@/lib/auth'
 import {
@@ -113,8 +119,15 @@ export default function AdminRevisionsPage() {
     // 通过 → 页面更新 + 提交者获得积分 + 站内通知；驳回 → 只发驳回通知（不发积分）
     const approveRevision = () =>
         revisions.act('approve', async (id, d, _c, cur, points) => {
+            if (cur.restore_version != null) {
+                await approveWikiRevision(id, { points })
+                return
+            }
+            const error=wikiAliasError(d.aliases??proposedWikiAliasText(cur.current_frontmatter,cur.frontmatter,'aliases'),d.redirects??proposedWikiAliasText(cur.current_frontmatter,cur.frontmatter,'redirects'))
+            if(error)throw new Error(error)
             await approveWikiRevision(id, {
                 content: d.content.trim() || cur.content,
+                frontmatter: wikiMetadataPatch(d.icon,d.aliases,d.redirects),
                 points,
             })
         })
@@ -122,9 +135,12 @@ export default function AdminRevisionsPage() {
         revisions.act('reject', (id, _d, c) => rejectWikiRevision(id, c.trim()))
     const approveRequest = () =>
         requests.act('approve', async (id, d, _c, cur, points) => {
+            const error=wikiAliasError(d.aliases??wikiAliasText(cur.frontmatter,'aliases'),d.redirects??wikiAliasText(cur.frontmatter,'redirects'))
+            if(error)throw new Error(error)
             await approvePageRequest(id, {
                 title: d.title.trim() || cur.title,
                 content: d.content.trim() || cur.content,
+                frontmatter: wikiMetadataPatch(d.icon,d.aliases,d.redirects),
                 points,
             })
         })
@@ -218,11 +234,21 @@ export default function AdminRevisionsPage() {
                         </button>
                     </div>
 
+                    {detail.restore_version != null ? <section style={{flexShrink:0,maxHeight:'25vh',overflow:'auto'}}>
+                        <p><strong>回退申请：</strong><Link href={wikiHistoryHref(detail.slug,detail.restore_version)}>恢复版本 #{detail.restore_version}</Link></p>
+                        <p>原因：{detail.change_reason}</p>
+                        <p>审核通过后将精确恢复该版本的标题、正文和全部属性，并创建新的正式版本。</p>
+                        <details><summary>当前与目标版本属性</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(detail.current_frontmatter,null,2)}{'\n→\n'}{JSON.stringify(detail.frontmatter,null,2)}</pre></details>
+                    </section> : <>
+                    <WikiAliasesEditor aliases={revDraft.aliases??proposedWikiAliasText(detail.current_frontmatter,detail.frontmatter,'aliases')} redirects={revDraft.redirects??proposedWikiAliasText(detail.current_frontmatter,detail.frontmatter,'redirects')} onAliases={aliases=>setRevDraft({...revDraft,aliases})} onRedirects={redirects=>setRevDraft({...revDraft,redirects})}/>
+                    <WikiIconPicker value={revDraft.icon ?? proposedWikiIcon(detail.current_frontmatter, detail.frontmatter)} onChange={icon => setRevDraft({ ...revDraft, icon: icon === proposedWikiIcon(detail.current_frontmatter, detail.frontmatter) ? undefined : icon })} />
+                    <div style={{ fontSize: '0.85rem', color: 'var(--color-text-light)' }}>当前图标：<FaIcon name={wikiIcon(detail.current_frontmatter) || 'file-lines'} /> {wikiIcon(detail.current_frontmatter) || '默认'}</div>
+                    </>}
                     {/* 双栏编辑器 + Diff */}
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
                         <div className={styles.editorDiffLayout}>
                             <div className={styles.editorPane}>
-                                <MarkdownEditor value={revDraft.content} onChange={(v) => setRevDraft({ ...revDraft, content: v })} className={styles.editorInner} assetsMap={assetsMap} contextUserId={null} />
+                                {detail.restore_version != null ? <div style={{overflow:'auto',height:'100%',padding:12}}><h3>{detail.title}</h3><WikiContent content={detail.content} className="wiki-body" slug={detail.slug}/></div> : <MarkdownEditor value={revDraft.content} onChange={(v) => setRevDraft({ ...revDraft, content: v })} className={styles.editorInner} assetsMap={assetsMap} contextUserId={null} />}
                             </div>
                             <div className={styles.diffPane}>
                                 <div className={styles.diffPaneHead}>
@@ -359,6 +385,8 @@ export default function AdminRevisionsPage() {
                             style={{ fontSize: '0.95rem', flexShrink: 0 }}
                         />
 
+                        <WikiAliasesEditor aliases={prDraft.aliases??wikiAliasText(detail.frontmatter,'aliases')} redirects={prDraft.redirects??wikiAliasText(detail.frontmatter,'redirects')} onAliases={aliases=>setPrDraft({...prDraft,aliases})} onRedirects={redirects=>setPrDraft({...prDraft,redirects})}/>
+                        <WikiIconPicker value={prDraft.icon ?? wikiIcon(detail.frontmatter)} onChange={icon => setPrDraft({ ...prDraft, icon: icon === wikiIcon(detail.frontmatter) ? undefined : icon })} />
                         <div className={styles.prEditorWrap}>
                             <MarkdownEditor
                                 value={prDraft.content}

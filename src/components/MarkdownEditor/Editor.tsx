@@ -17,6 +17,9 @@ import { useCodeCopy } from '@/lib/useCodeCopy'
 import { useMentionHydration } from '@/components/MentionHydrator'
 import { useEmojiContextMenu } from '@/lib/emoji/use-emoji-context-menu'
 import { getSession } from '@/lib/auth'
+import { isolateHistory } from '@codemirror/commands'
+import { Transaction } from '@codemirror/state'
+import { showWarningToast } from '@/lib/toast'
 import { useEmojiLibrary } from '@/lib/emoji/use-emoji-context'
 import styles from '@/styles/markdown-editor.module.css'
 import type { EditorProps, MarkdownEditorConfig, ToggleState, DialogRequest } from './types'
@@ -24,6 +27,7 @@ import type { EditorProps, MarkdownEditorConfig, ToggleState, DialogRequest } fr
 export default function Editor({
   value,
   onChange,
+  autoFocus,
   config,
   className,
   titleSlugMap,
@@ -158,6 +162,48 @@ export default function Editor({
     openDialog: handleOpenDialog,
   })
 
+  const formatBusy = useRef(false)
+  const openFormatter = useCallback(async () => {
+    if(formatBusy.current)return
+    const view = viewRef.current?.view
+    if(!view)return
+    const original = view.state.doc.toString()
+    formatBusy.current=true
+    try {
+      const [{formatWikiMarkdown}, {loadPersonRegistry}, {default:FormatterPreview}] = await Promise.all([
+        import('@/lib/wiki-formatter'), import('@/lib/person-registry-source'), import('./FormatterPreview'),
+      ])
+      const result = formatWikiMarkdown(original,await loadPersonRegistry())
+      if(viewRef.current?.view!==view || view.state.doc.toString()!==original) {
+        showWarningToast('正文已变化，请重新格式化')
+        return
+      }
+      if(result.text===original && !result.ambiguous.length){showWarningToast('没有需要格式化的内容');view.focus();return}
+      openDialog({
+        type:'component',title:'自动格式化',fn:()=> '',
+        render:({onClose})=><FormatterPreview original={original} result={result} onCancel={onClose} onApply={()=>{
+          if(viewRef.current?.view!==view||view.state.doc.toString()!==original){
+            showWarningToast('正文已变化，请重新格式化');onClose();return
+          }
+          if(result.text!==original){
+            view.dispatch({
+              changes:{from:0,to:view.state.doc.length,insert:result.text},
+              annotations:[isolateHistory.of('full'),Transaction.userEvent.of('input.format')],
+              scrollIntoView:true,
+            })
+            showWarningToast('格式化完成，可使用 Ctrl+Z 撤销')
+          }
+          onClose();view.focus()
+        }}/>
+      })
+    }catch{showWarningToast('格式化失败，原文未修改')}
+    finally{formatBusy.current=false}
+  },[viewRef,openDialog])
+  const toolbarAction=useCallback((btn:import('./types').ToolbarBtn)=>{
+    if(btn.name==='format')void openFormatter()
+    else handleAction(btn)
+  },[openFormatter,handleAction])
+
   // 7. onChange
   const handleChange = useCallback(
     (val: string) => onChange?.(val),
@@ -176,7 +222,7 @@ export default function Editor({
 
   return (
     <div className={containerClass} data-editor-fullscreen={toggleState.fullScreen ? "true" : undefined}>
-      <Toolbar onAction={handleAction} toggleState={toggleState} />
+      <Toolbar onAction={toolbarAction} toggleState={toggleState} />
 
       <div className={styles.ground}>
         {/* 编辑区 */}
@@ -192,6 +238,7 @@ export default function Editor({
           <CodeMirror
             ref={viewRef}
             value={value}
+            autoFocus={autoFocus}
             onChange={handleChange}
             extensions={extensions}
             onCreateEditor={onCreateEditor}

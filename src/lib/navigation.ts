@@ -215,7 +215,7 @@ export async function getNavTreeFromDB(): Promise<NavNode[]> {
         filePath: '',
         meta: {
           title: resolvedTitle,
-          icon: (r.frontmatter?.icon as string) || undefined,
+          icon: typeof r.frontmatter?.icon === 'string' ? r.frontmatter.icon : undefined,
         },
       }
     })

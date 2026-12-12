@@ -85,6 +85,7 @@ export type NotificationType =
     | 'emoji_pack_deleted'
     | 'wiki_revision_pending'
     | 'wiki_page_request_pending'
+    | 'wiki_version'
     | 'wiki_review_approved'
     | 'wiki_review_rejected'
     | 'moderation_reviewed'

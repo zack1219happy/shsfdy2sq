@@ -1,11 +1,11 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useState } from 'react'
 import { useDbPage } from '@/hooks/useDbPage'
-import { renderAttributesFromFrontmatter, renderInlineTitle, createMarkdown, extractHeadingsFromHtml } from '@/lib/markdown'
+import { renderInlineTitle } from '@/lib/markdown-lite'
 import type { Heading } from '@/lib/markdown'
 import Breadcrumb from '@/components/Breadcrumb'
-import AttributeBox from '@/components/AttributeBox'
+import WikiAttributes from '@/components/WikiAttributes'
 import TableOfContents from '@/components/TableOfContents'
 import CommentSection from '@/components/CommentSection'
 import WikiEditPanel from '@/components/WikiEditPanel'
@@ -20,20 +20,7 @@ export default function WikiHomePage() {
     const content = page?.content ?? ''
     const title = page?.title ?? '首页'
 
-    // 属性栏：与详情页同款，从 frontmatter 客户端渲染
-    const attributes = useMemo(
-        () => renderAttributesFromFrontmatter((page?.frontmatter ?? {}) as Record<string, unknown>),
-        [page],
-    )
-
-    // 标题提取供 TOC：与详情页同款客户端管线
-    const headings: Heading[] = useMemo(() => {
-        if (!content) return []
-        try {
-            const html = createMarkdown({ highlight: true, texmath: true, anchor: true }).render(content)
-            return extractHeadingsFromHtml(html)
-        } catch { return [] }
-    }, [content])
+    const [headings, setHeadings] = useState<Heading[]>([])
 
     return (
         <div className="page-content" style={{ display: 'flex', gap: '24px' }}>
@@ -66,9 +53,9 @@ export default function WikiHomePage() {
                 </div>
 
                 <Breadcrumb crumbs={homeCrumb} baseHref="/wiki" />
-                <AttributeBox attributes={attributes} />
+                <WikiAttributes frontmatter={(page?.frontmatter ?? {}) as Record<string, unknown>} />
 
-                <WikiContent content={content} className="wiki-body" slug="home" />
+                <WikiContent content={content} className="wiki-body" slug="home" onHeadings={setHeadings} />
 
                 <CommentSection source="wiki" targetId="home" />
             </article>

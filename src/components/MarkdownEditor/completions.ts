@@ -16,6 +16,8 @@ import { loadLibrary, currentUserId } from '@/lib/emoji/store'
 import { loadMentionUsers } from '@/lib/mention/store'
 import type { EmojiItem } from '@/lib/emoji/types'
 import { insideMath } from './math-context'
+import { getWikiLinkSource, loadWikiLinkSource } from '@/lib/wiki-link-source'
+import { titleSlugMap } from '@/data/person-registry'
 
 /**
  * 光标是否在代码语境里：
@@ -183,6 +185,20 @@ const emptyHintSource: CompletionSource = (cx) => {
   }
 }
 
+/** Insert canonical page paths, retaining the selected alias as visible link text. */
+const wikiSource: CompletionSource = async(cx)=>{
+  const before = cx.state.sliceDoc(0,cx.pos)
+  const match = /\[\[([^\[\]\n|]*)$/.exec(before)
+  if(!match)return null
+  await loadWikiLinkSource()
+  const query = match[1].toLocaleLowerCase()
+  const entries = Object.entries(getWikiLinkSource()??titleSlugMap)
+  const options: Completion[] = entries
+    .filter(([label,slug])=>label.toLocaleLowerCase().includes(query)||slug.toLocaleLowerCase().includes(query))
+    .map(([label,slug])=>({label,detail:slug,apply:slug+(label===slug?'':'|'+label)+']]',type:'text'}))
+  return options.length ? {from:cx.pos-match[1].length,options,filter:false} : null
+}
+
 export interface EditorCompletionOptions {
   /** wiki / 公告这类无主内容：不解析表情，补全也关掉 */
   disableEmoji?: boolean
@@ -195,6 +211,7 @@ export function editorCompletionExtensions(options: EditorCompletionOptions = {}
     if (insideLiteralRegion(doc, cx.pos)) return null
 
     const before = doc.slice(0, cx.pos)
+    if (/\[\[[^\[\]\n|]*$/.test(before)) return wikiSource(cx)
     if (/@[A-Za-z0-9_-]{0,32}$/.test(before)) return mentionSource(cx)
     if (options.disableEmoji) return null
 

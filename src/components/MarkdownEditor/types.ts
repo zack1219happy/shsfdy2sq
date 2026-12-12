@@ -114,6 +114,8 @@ export interface MarkdownEditorConfig {
 export interface EditorProps {
   value: string
   onChange: (value: string) => void
+  /** Focus the editor when explicitly opened by a user. */
+  autoFocus?: boolean
   config?: MarkdownEditorConfig
   className?: string
   /** 预览内容容器的附加类名（用于按实际正文环境渲染预览，如评论的 pre-wrap 换行） */

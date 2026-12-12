@@ -807,3 +807,5 @@
 .banModal { max-height: 90vh; overflow-y: auto; }
 .banReason { text-align: left; overflow-wrap: anywhere; margin: 12px 0; font-size: 0.95rem; line-height: 1.6; color: #374151; }
 .banReason pre { white-space: pre-wrap; }
+
+.sessionHelp { font-size: .85rem; color: var(--color-text-light); line-height: 1.6; margin-top: 8px; }
