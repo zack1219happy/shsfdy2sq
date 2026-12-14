@@ -597,12 +597,12 @@
   color: #dc2626;
 }
 
-.agentVisibleOn {
-  background: #16a34a;
+.toggleSwitch.agentVisibleOn {
+  background: #dc2626;
 }
 
-.agentVisibleOff {
-  background: #dc2626;
+.toggleSwitch.agentVisibleOff {
+  background: #ccc;
 }
 
 .agentVisibleOn .toggleSlider {
@@ -710,6 +710,9 @@
   position: relative;
   width: 40px;
   height: 22px;
+  padding: 0;
+  border: 0;
+  box-sizing: border-box;
   background: #ccc;
   border-radius: 999px;
   cursor: pointer;
@@ -930,3 +933,8 @@
 .compactPostCard { display: flex; align-items: center; gap: 12px; padding: 10px 20px; }
 .compactPostTitle { margin-bottom: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compactPostMeta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; font-size: .82rem; color: var(--color-text-light); }
+
+.toggleSwitch:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+.toggleSwitch:active .toggleSlider { width: 21px; }
+.toggleSwitch:active.toggleOn .toggleSlider, .toggleSwitch:active.agentVisibleOn .toggleSlider { transform: translateX(15px); }
+@media (prefers-reduced-motion: reduce) { .toggleSwitch, .toggleSlider { transition: none; } }

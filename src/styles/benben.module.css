@@ -213,8 +213,10 @@
   cursor: pointer;
 }
 
-.retry:hover {
-  text-decoration: underline;
+.retry:hover, .retry:focus-visible {
+  background: var(--color-hover-bg);
+  border-radius: var(--border-radius);
+  text-decoration: none;
 }
 
 @media (max-width: 767px) {

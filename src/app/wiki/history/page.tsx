@@ -16,6 +16,7 @@ import { getSession } from '@/lib/auth'
 import { isOfflineConnection, isOfflinePresentation } from '@/lib/offline'
 import { isAdminRole } from '@/lib/permissions'
 import { lineDiff } from '@/lib/diff'
+import TextDiff from '@/components/TextDiff'
 import { confirmAction, showSuccessToast } from '@/lib/toast'
 import activity from '@/styles/wiki-activity.module.css'
 import styles from '@/styles/wiki-history.module.css'
@@ -177,7 +178,7 @@ function History({slug,initial}:{slug:string;initial:string}){
               <div className={styles.compareHeading}><h3>{wikiVersionLabel(compare.revision)} → {wikiVersionLabel(selected.revision)} 差异</h3><button type="button" className={activity.control} onClick={()=>setCompare(null)}>查看正文</button></div>
               {compare.title!==selected.title&&<p className={styles.meta}>标题：{compare.title} → {selected.title}</p>}
               <details><summary>属性差异</summary><pre className={shared.metadata}>{JSON.stringify(compare.frontmatter,null,2)}{'\n→\n'}{JSON.stringify(selected.frontmatter,null,2)}</pre></details>
-              {diff?<><div className={styles.diffStats}><span>新增 {diff.filter(line=>line.type==='add').length} 行</span><span>删除 {diff.filter(line=>line.type==='del').length} 行</span></div><div className={shared.diff}>{diff.map((line,i)=><div key={i} className={shared.diffLine+' '+(line.type==='add'?shared.add:line.type==='del'?shared.del:'')}>{line.type==='add'?'+':line.type==='del'?'−':' '}{line.value}</div>)}</div></>:<p>正文过长，请分别查看两个版本。</p>}
+              {diff?<><div className={styles.diffStats}><span>新增 {diff.filter(line=>line.type==='add').length} 行</span><span>删除 {diff.filter(line=>line.type==='del').length} 行</span></div><TextDiff lines={diff}/></>:<p>正文过长，请分别查看两个版本。</p>}
             </div>:<div className={styles.document}><AttributeBox attributes={renderAttributesFromFrontmatter(selected.frontmatter)}/><WikiContent content={selected.content} className="wiki-body" slug={slug}/></div>}
             {canWrite&&selected.revision>0&&selected.revision!==rows[0]?.revision&&<div className={styles.restore}>
               <button type="button" className={activity.control} aria-expanded={restoreOpen} disabled={writing||pending!==null} onClick={()=>setRestoreOpen(open=>!open)}><FaIcon name={faClockRotateLeft}/> 恢复此版本</button>

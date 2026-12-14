@@ -68,3 +68,5 @@ release/
 
 supabase/.temp/
 /supabase/
+
+!docs/database/search-resource-filter.sql

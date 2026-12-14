@@ -212,7 +212,7 @@ export default function DmChatView({
                             displayed.map(entry => (
                                 <MessageBubble key={entry.key} msg={entry.message} failed={entry.delivery === 'failed'}
                                     pending={entry.delivery === 'pending'} deliveryError={entry.error} onRetry={() => outbox.retry(entry.key)}
-                                    onRemove={() => outbox.remove(entry.key)} showMenu />
+                                    onRemove={() => outbox.remove(entry.key)} />
                             ))
                         )}
                     </>

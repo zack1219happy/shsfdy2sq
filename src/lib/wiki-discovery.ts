@@ -1,3 +1,4 @@
+import { searchableContent } from '@/lib/searchable-content'
 import { renderMarkdownWithRegistry } from './markdown-lite'
 import { enhancePersonLinks, replaceWikiLinks, buildWikiLinkIndex, resolveWikiLinkTarget } from './wiki-links'
 import { canonicalPersonSlug, knownTeacherPage } from './person-paths'
@@ -330,12 +331,12 @@ export function searchWikiPages(
     const title = resolveText(page.title, registry)
     const titleLower = (page.title + ' ' + title).toLocaleLowerCase()
     const slugLower = page.slug.toLocaleLowerCase()
-    const metadataText = JSON.stringify(page.frontmatter ?? {})
+    const metadataText = searchableContent(JSON.stringify(page.frontmatter ?? {}))
     const directTitle = titleLower.includes(normalized) ||
       searchTerms.some(term => titleLower.includes(term.toLocaleLowerCase()))
     const directSlug = slugLower.includes(normalized) ||
       searchTerms.some(term => slugLower.includes(term.toLocaleLowerCase()))
-    const directContent = searchTerms.some(term => containsAlias(page.content, term))
+    const directContent = searchTerms.some(term => containsAlias(searchableContent(page.content), term))
     const directMetadata = searchTerms.some(term => containsAlias(metadataText, term))
     const pageSlug = canonicalSlug(page.slug, registry)
     const linked = targetSlugs.size > 0 && !targetSlugs.has(pageSlug)

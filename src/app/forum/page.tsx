@@ -1,5 +1,6 @@
 'use client'
 
+import { searchableContent } from '@/lib/searchable-content'
 import { useListSearch } from '@/components/ListSearch'
 import CommunityTime from '@/components/CommunityTime'
 import { errorMessage, showErrorToast } from '@/lib/toast'
@@ -7,7 +8,6 @@ import { isAdminRole } from '@/lib/permissions'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useMenuSource } from '@/components/ContextMenu'
-import menuStyles from '@/styles/context-menu.module.css'
 import FaIcon from '@/components/FaIcon'
 import RememberScroll from '@/components/RememberScroll'
 import { CardLink } from '@/components/CardLink'
@@ -84,7 +84,7 @@ export default function ForumListPage() {
     return list.filter(
       (p) =>
         p.title.toLowerCase().includes(q) ||
-        p.content.toLowerCase().includes(q) ||
+        searchableContent(p.content).toLowerCase().includes(q) ||
         p.author_username.toLowerCase().includes(q),
     )
   }, [posts, searchQuery, tab, likedIds])
@@ -216,7 +216,6 @@ function PostCard({ post, onRefresh, compact = false }: { post: ForumPost; onRef
       </div>
       <div className={compact ? styles.compactPostMeta : styles.postMeta}>
         {compact ? <>{time}{author}</> : <>{author}{time}</>}
-        {isAdmin && <button type="button" data-menu-trigger="" aria-label="帖子快捷操作" aria-haspopup="menu" className={menuStyles.trigger}>···</button>}
         {!compact && <div className={styles.postStats}>
           <span className={`${styles.statBadge} ${score > 0 ? styles.statBadgeUpvoted : ''}`}>{score > 0 ? '+' + score : score}</span>
         </div>}

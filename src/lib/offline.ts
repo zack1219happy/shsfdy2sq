@@ -1,5 +1,6 @@
 'use client'
 
+import { searchableContent } from '@/lib/searchable-content'
 import { COMMUNITY_REQUEST_TIMEOUT_MS } from './network-policy'
 import { communityUsers, isGhostUser } from './ghost-users'
 import { wikiAliasValues } from './wiki-frontmatter'
@@ -290,7 +291,7 @@ export function offlineResult(s: Snapshot, name: string, p: Row): unknown {
       if (categories.size) for (let i=0;i<s.categories.length;i++) for (const c of s.categories) if (categories.has(c.parent_id)) categories.add(c.id)
       const key = p.p_sort_by === 'likes' ? 'upvote_count' : p.p_sort_by === 'updated_at' ? 'updated_at' : 'created_at'
       const eligible = articleRows().filter(a => !categories.size || categories.has(a.category_id))
-      const matches = eligible.filter(a => !q || [a.title,a.content,a.author_username].some(t=>String(t??'').toLowerCase().includes(q)))
+      const matches = eligible.filter(a => !q || [a.title,searchableContent(String(a.content ?? '')),a.author_username].some(t=>String(t??'').toLowerCase().includes(q)))
       const rows:Row[]=[]
       for(const a of matches) {
         const g=groupFor(a)

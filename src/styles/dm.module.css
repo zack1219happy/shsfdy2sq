@@ -187,11 +187,6 @@
   font-size: 0.8rem;
 }
 
-.bubbleFailed {
-  border: 1px solid #e74c3c;
-  opacity: 0.75;
-}
-
 .recalledText {
   font-style: italic;
 }
@@ -314,16 +309,8 @@
   .chatHeader { min-width: 0; }
 }
 
-.deliveryAction {
-  background: none;
-  border: 0;
-  padding: 0 4px;
-  font: inherit;
-  color: var(--color-primary);
-  cursor: pointer;
-}
-.deliveryAction:hover { text-decoration: underline; }
-
-.messageMenuTrigger { width: 24px; height: 16px; margin-left: 4px; opacity: 0; vertical-align: middle; }
-.message:hover .messageMenuTrigger,.message:focus-within .messageMenuTrigger { opacity: 1; }
-@media(pointer:coarse) { .messageMenuTrigger { opacity: 1; width: 30px; height: 30px; } }
+ .deliveryStatus { display: flex; align-items: center; gap: 2px; color: var(--color-text-light); font-size: .72rem; }
+.deliveryAction { background: transparent; border: 0; border-radius: var(--border-radius); padding: 3px 6px; font: inherit; color: var(--color-primary); cursor: pointer; }
+.deliveryAction:hover, .deliveryAction:focus-visible { background: var(--color-hover-bg); text-decoration: none; }
+.bubbleMine .bubbleContent a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+.bubbleMine .bubbleContent :global(.callout) a { color: var(--color-primary); }

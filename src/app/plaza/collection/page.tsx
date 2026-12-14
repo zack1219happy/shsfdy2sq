@@ -11,6 +11,7 @@ import { renderMarkdown } from '@/lib/markdown'
 import type { PlazaArticleListResult, PlazaCollectionDetail } from '@/types/plaza'
 import { UserName } from '@/components/UserName'
 import styles from '@/styles/forum.module.css'
+import detailStyles from '@/styles/post-detail.module.css'
 
 export default function PlazaCollectionPage() {
   const searchParams = useSearchParams()
@@ -39,8 +40,8 @@ export default function PlazaCollectionPage() {
     <div className={styles.page}>
       <div className={styles.header}>
         <h2><FaIcon name="newspaper" /> 集锦{collection ? `：${collection.collection_title}` : ''}</h2>
-        <Link className={`${styles.btn} ${styles.btnOutline}`} href="/plaza">
-          ← 返回文章广场
+        <Link className={detailStyles.backBtnIcon} href="/plaza" title="返回" aria-label="返回">
+          <FaIcon name="chevron-left" />
         </Link>
       </div>
 

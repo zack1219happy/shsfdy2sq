@@ -481,6 +481,8 @@ h1, h2, h3, h4, h5 {
 /* Display math grows vertically; only oversized equations scroll horizontally.
    Padding accommodates glyphs, accents and radicals outside the TeX line box. */
 .wiki-body .katex-display {
+  scrollbar-width: thin;
+  scrollbar-color: #b8bec8 transparent;
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
@@ -678,3 +680,7 @@ html:has(dialog[data-community-modal][open]) { overflow: hidden; scrollbar-gutte
 [data-link-card] [data-card-link]:focus-visible::after { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 [data-link-card] a:not([data-card-link]), [data-link-card] button, [data-link-card] input { position: relative; z-index: 2; }
 [data-link-card] [data-card-link] > span { position: relative; z-index: 2; }
+
+.wiki-body .katex-display::-webkit-scrollbar { height: 5px; }
+.wiki-body .katex-display::-webkit-scrollbar-thumb { background: #b8bec8; border-radius: 8px; }
+button, button:hover { text-decoration: none; }
