@@ -583,13 +583,34 @@
 }
 
 
-.toggleAgentOff {
-  background: #9ca3af !important;
+.agentVisibilityState {
+  min-width: 48px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
+.agentVisibilityVisible {
+  color: #15803d;
+}
 
-.toggleAgentOff .toggleSlider {
+.agentVisibilityHidden {
+  color: #dc2626;
+}
+
+.agentVisibleOn {
+  background: #16a34a;
+}
+
+.agentVisibleOff {
+  background: #dc2626;
+}
+
+.agentVisibleOn .toggleSlider {
   transform: translateX(18px);
+}
+
+.agentVisibleOff .toggleSlider {
+  transform: translateX(0);
 }
 @keyframes fadeIn {
   from { opacity: 0; }

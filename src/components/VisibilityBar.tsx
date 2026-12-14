@@ -62,12 +62,23 @@ export default function VisibilityBar({
       {onAgentVisibleChange !== undefined && (
         <div className={styles.agentVisibilityRow}>
           <span className={styles.visibilityLabel}>Agent 可见</span>
-          <div
-            className={`${styles.toggleSwitch} ${agentVisible === false ? styles.toggleAgentOff : ''}`}
-            onClick={() => onAgentVisibleChange(!agentVisible)}
+          <span
+            className={`${styles.agentVisibilityState} ${agentVisible === false ? styles.agentVisibilityHidden : styles.agentVisibilityVisible}`}
+            aria-live="polite"
           >
-            <div className={styles.toggleSlider} />
-          </div>
+            {agentVisible === false ? '已关闭' : '已开启'}
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={agentVisible !== false}
+            aria-label="Agent 可见性"
+            title={agentVisible === false ? '点击允许 Agent 查看此帖子' : '点击禁止 Agent 查看此帖子'}
+            className={`${styles.toggleSwitch} ${agentVisible === false ? styles.agentVisibleOff : styles.agentVisibleOn}`}
+            onClick={() => onAgentVisibleChange(agentVisible === false)}
+          >
+            <span className={styles.toggleSlider} />
+          </button>
         </div>
       )}
     </div>
