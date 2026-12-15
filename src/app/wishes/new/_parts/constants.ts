@@ -17,68 +17,10 @@ export const POINTS_PER_RMB = 200
 export const WEEKLY_QUOTA_RMB = 40
 export const RMB_PER_QUOTA_PERCENT = WEEKLY_QUOTA_RMB / 100
 
-type WishTier = 'small' | 'medium' | 'large'
-const LUNA_USAGE_RANGES: Record<'small' | 'medium', readonly [number, number]> = {
-    small: [0.1, 2],
-    medium: [10, 20],
-}
-
-function formatAmount(value: number): string {
-    return value.toFixed(2).replace(/\.?(0)+$/, '')
-}
-
-const TERRA_QUOTA_MULTIPLIER = 6
-
-function usageNote(multiplier: number): string {
-    const range = (tier: 'small' | 'medium') => LUNA_USAGE_RANGES[tier].map(value => formatAmount(value * multiplier)).join('%～') + '%'
-    return `简单 ${range('small')}，中等 ${range('medium')}`
-}
-
-// ── 模型选项 ──
-export const MODEL_OPTIONS: ModelOption[] = [
-    {
-        value: 'luna',
-        label: 'GPT 5.6 Luna (Max)',
-        emoji: '🌙',
-        desc: '综合能力与速度均衡',
-        costNote: `周额度 ¥${WEEKLY_QUOTA_RMB}，1% = ¥${formatAmount(RMB_PER_QUOTA_PERCENT)}；${usageNote(1)}`,
-        billing: 'weekly-quota',
-        quotaMultiplier: 1,
-    },
-    {
-        value: 'terra',
-        label: 'GPT 5.6 Terra (xHigh)',
-        emoji: '🌍',
-        desc: '推理能力更强，额度消耗更高',
-        costNote: `约为 Luna ×${TERRA_QUOTA_MULTIPLIER}；${usageNote(TERRA_QUOTA_MULTIPLIER)}`,
-        billing: 'weekly-quota',
-        quotaMultiplier: TERRA_QUOTA_MULTIPLIER,
-    },
-    {
-        value: 'qwen-flash-next',
-        label: 'Qwen3.8 Flash Next (xHigh)',
-        emoji: '⚡',
-        desc: 'API 免费，适合不赶时间的需求',
-        costNote: 'API 免费；速度慢约 3 倍',
-        billing: 'free',
-        quotaMultiplier: null,
-    },
-]
-
-export function apiCostRangeForModel(modelValue: string, tier: WishTier): string {
-    const model = MODEL_OPTIONS.find((option) => option.value === modelValue) || MODEL_OPTIONS[0]
-    if (model.billing === 'free') return '免费'
-    // ASSUMPTION: 用户只提供了简单和中等任务的参考区间，大型任务显示按实际用量结算。
-    if (tier === 'large') return '按实际用量结算'
-
-    const baseRange = LUNA_USAGE_RANGES[tier]
-
-    const multiplier = model.quotaMultiplier || 1
-    const minPercent = baseRange[0] * multiplier
-    const maxPercent = baseRange[1] * multiplier
-    const minRmb = minPercent * RMB_PER_QUOTA_PERCENT
-    const maxRmb = maxPercent * RMB_PER_QUOTA_PERCENT
-    return `${formatAmount(minPercent)}%～${formatAmount(maxPercent)}%（约 ¥${formatAmount(minRmb)}～¥${formatAmount(maxRmb)}）`
+/** Usage is charged from actual consumption; multipliers alone cannot predict a task's cost. */
+export function apiCostRangeForModel(model: ModelOption | null): string {
+    if (!model) return '请先选择模型'
+    return model.billing === 'free' ? '免费' : '按实际用量结算'
 }
 
 export function serviceFeeToPoints(serviceFee: number): number {
@@ -110,16 +52,16 @@ export const Q2: Question = {
 }
 
 // ── 计算预估档位 ──
-export function estimateTier(scores: [number, number], modelValue = 'luna'): {
+export function estimateTier(scores: [number, number], model: ModelOption | null = null): {
     tier: 'small' | 'medium' | 'large'
     tierLabel: string
     serviceFee: number
     apiCostRange: string
 } {
     const total = scores[0] + scores[1]
-    if (total <= 0) return { tier: 'small', tierLabel: '小功能', serviceFee: 0.5, apiCostRange: apiCostRangeForModel(modelValue, 'small') }
-    if (total <= 2) return { tier: 'medium', tierLabel: '中级开发', serviceFee: 3, apiCostRange: apiCostRangeForModel(modelValue, 'medium') }
-    return { tier: 'large', tierLabel: '大型开发', serviceFee: 10, apiCostRange: apiCostRangeForModel(modelValue, 'large') }
+    if (total <= 0) return { tier: 'small', tierLabel: '小功能', serviceFee: 0.5, apiCostRange: apiCostRangeForModel(model) }
+    if (total <= 2) return { tier: 'medium', tierLabel: '中级开发', serviceFee: 3, apiCostRange: apiCostRangeForModel(model) }
+    return { tier: 'large', tierLabel: '大型开发', serviceFee: 10, apiCostRange: apiCostRangeForModel(model) }
 }
 
 // ── 联系人类型 ──

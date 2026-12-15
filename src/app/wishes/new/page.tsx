@@ -11,12 +11,13 @@ import FaIcon from '@/components/FaIcon'
 import { supabase } from '@/lib/supabase'
 import { getSession } from '@/lib/auth'
 import { fetchMyPoints } from '@/lib/api/points'
-import { payWishWithPoints } from '@/lib/api/wishes'
+import { fetchWishModels, payWishWithPoints } from '@/lib/api/wishes'
 import ComplexityQuiz from './_parts/ComplexityQuiz'
 import WishForm from './_parts/WishForm'
 import PaymentPanel from './_parts/PaymentPanel'
 import {
-    MODEL_OPTIONS, Q1, Q2,
+    Q1, Q2,
+    type ModelOption,
     POINTS_PER_RMB, RMB_PER_QUOTA_PERCENT, WEEKLY_QUOTA_RMB,
     serviceFeeToPoints, estimateTier,
 } from './_parts/constants'
@@ -39,9 +40,29 @@ export default function WishingPoolPage() {
     const [description, setDescription] = useState(savedDraft?.description ?? (''))
     const [contactType, setContactType] = useState(savedDraft?.contactType ?? (session ? 'dm' : 'wechat'))
     const [contactDetail, setContactDetail] = useState(savedDraft?.contactDetail ?? (''))
-    const [modelPref, setModelPref] = useState(savedDraft?.modelPref ?? ('luna'))
+    const [modelPref, setModelPref] = useState(savedDraft?.modelPref ?? '')
     const [extraMoney, setExtraMoney] = useState(savedDraft?.extraMoney ?? (''))
     const [budgetCap, setBudgetCap] = useState(savedDraft?.budgetCap ?? (''))
+    const [models, setModels] = useState<ModelOption[]>([])
+    const [modelsLoading, setModelsLoading] = useState(true)
+    const [modelsError, setModelsError] = useState<string | null>(null)
+    const [modelsAttempt, setModelsAttempt] = useState(0)
+    const selectedModel = models.find(model => model.value === modelPref) ?? models[0] ?? null
+    const modelReplaced = !!modelPref && !!selectedModel && selectedModel.value !== modelPref
+
+    useEffect(() => {
+        let active = true
+        fetchWishModels().then(items => {
+            if (!active) return
+            setModels(items)
+            setModelsError(items.length ? null : '目前没有可选模型，请稍后重试')
+        }).catch(() => {
+            if (active) { setModels([]); setModelsError('模型列表加载失败，请检查网络后重试') }
+        }).finally(() => { if (active) setModelsLoading(false) })
+        return () => { active = false }
+    }, [modelsAttempt])
+    const retryModels = () => { setModelsLoading(true); setModelsError(null); setModelsAttempt(v => v + 1) }
+
     // —— 流程状态 ——
     const [submitted, setSubmitted] = useState(false)
     const [requestNumber, setRequestNumber] = useState<number | null>(null)
@@ -57,7 +78,7 @@ export default function WishingPoolPage() {
 
     const { clearDraft } = useAutoSave({key:'wish_new',privateDraft:true,
         data:{q1Idx,q2Idx,description,contactType,contactDetail,modelPref,extraMoney,budgetCap},
-        enabled:q1Idx!==null || q2Idx!==null || !!(description || contactDetail || extraMoney || budgetCap) || modelPref!=='luna' || contactType!==(session?'dm':'wechat'),
+        enabled:q1Idx!==null || q2Idx!==null || !!(description || contactDetail || extraMoney || budgetCap) || !!modelPref || contactType!==(session?'dm':'wechat'),
         active:!!session && !submitted})
 
     // 加载用户积分
@@ -74,13 +95,13 @@ export default function WishingPoolPage() {
     ]
     const estimate = estimateTier(
         (q1Idx !== null || q2Idx !== null) ? scores : [0, 0],
-        modelPref,
+        selectedModel,
     )
     const bothAnswered = q1Idx !== null && q2Idx !== null
 
     // 提交
     const handleSubmit = useCallback(async () => {
-        if (!description.trim() || submitting || integerError(extraMoney,0,2147483647,false) || integerError(budgetCap,0,2147483647,false)) return
+        if (!description.trim() || submitting || modelsLoading || modelsError || !selectedModel || integerError(extraMoney,0,2147483647,false) || integerError(budgetCap,0,2147483647,false)) return
         setSubmitting(true)
         setError(null)
 
@@ -89,7 +110,7 @@ export default function WishingPoolPage() {
                 p_description: description.trim(),
                 p_contact_type: contactType,
                 p_contact_detail: contactType === 'dm' ? null : (contactDetail.trim() || null),
-                p_model_preference: modelPref,
+                p_model_preference: selectedModel.value,
                 p_extra_money: extraMoney.trim() ? Number(extraMoney.trim()) : 0,
                 p_api_budget_cap: budgetCap.trim() ? Number(budgetCap.trim()) : null,
                 p_estimated_tier: estimate.tier,
@@ -106,7 +127,7 @@ export default function WishingPoolPage() {
         } finally {
             setSubmitting(false)
         }
-    }, [description, submitting, contactType, contactDetail, modelPref, extraMoney, budgetCap, estimate, session, clearDraft])
+    }, [description, submitting, contactType, contactDetail, selectedModel, modelsLoading, modelsError, extraMoney, budgetCap, estimate, session, clearDraft])
 
     // ── 积分支付 ──
     const pointsNeeded = serviceFeeToPoints(estimate.serviceFee)
@@ -128,8 +149,6 @@ export default function WishingPoolPage() {
             setPayingWithPoints(false)
         }
     }, [wishId, payingWithPoints, pointsNeeded])
-
-    const selectedModel = MODEL_OPTIONS.find((m) => m.value === modelPref) || MODEL_OPTIONS[0]
 
     return (
         <div className={styles.page}>
@@ -169,12 +188,7 @@ export default function WishingPoolPage() {
                                 <strong>服务费 ≠ 全部费用</strong>。服务费是首付，除此之外还可能有：
                                 <ul>
                                     <li>
-                                        <strong>API 成本</strong>：Luna 和 Terra 按实际周额度收取，每周 ¥{WEEKLY_QUOTA_RMB}，每 1% 计 ¥{RMB_PER_QUOTA_PERCENT}。
-                                        <ul>
-                                            <li>Luna：简单任务约 0.1%～2%（¥0.04～¥0.8），中等任务约 10%～20%（¥4～¥8）。</li>
-                                            <li>Terra：约为 Luna 的 6 倍，费用会随额度消耗增加。</li>
-                                            <li>Qwen3.8 Flash Next：API 免费，速度慢约 3 倍。</li>
-                                        </ul>
+                                        <strong>API 成本</strong>：按实际使用结算。周额度计费为每周 ¥{WEEKLY_QUOTA_RMB}，每 1% 计 ¥{RMB_PER_QUOTA_PERCENT}；各模型的额度倍率以模型选项中的说明为准。
                                     </li>
                                     <li><strong>数据库月费 / 域名年费</strong> —— 如果功能需要单独的数据库或域名，我会给几个方案让你选，费用你自己承担。</li>
                                 </ul>
@@ -199,6 +213,7 @@ export default function WishingPoolPage() {
                             bothAnswered={bothAnswered}
                         />
 
+                        {modelReplaced && <p role="status">草稿中选择的模型已停用，已切换为 {selectedModel?.label}，请确认后提交。</p>}
                         <WishForm
                             session={session ? { userId: session.userId, username: session.username } : null}
                             description={description}
@@ -207,7 +222,11 @@ export default function WishingPoolPage() {
                             onContactTypeChange={setContactType}
                             contactDetail={contactDetail}
                             onContactDetailChange={setContactDetail}
-                            modelPref={modelPref}
+                            modelPref={selectedModel?.value ?? ''}
+                            models={models}
+                            modelsLoading={modelsLoading}
+                            modelsError={modelsError}
+                            onRetryModels={retryModels}
                             onModelPrefChange={setModelPref}
                             extraMoney={extraMoney}
                             onExtraMoneyChange={setExtraMoney}
@@ -221,7 +240,7 @@ export default function WishingPoolPage() {
                             onSubmit={handleSubmit}
                         />
                     </>
-                ) : requestNumber !== null && (
+                ) : requestNumber !== null && selectedModel && (
                     <PaymentPanel
                         estimate={estimate}
                         selectedModel={selectedModel}

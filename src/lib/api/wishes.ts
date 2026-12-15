@@ -1,7 +1,9 @@
 'use client'
 
 import { supabase } from '../supabase'
+import { COMMUNITY_REQUEST_TIMEOUT_MS } from '../network-policy'
 import type { WishItem } from '@/types/wishes'
+import type { ModelOption } from '@/app/wishes/new/_parts/constants'
 
 /* =============================================================
    Wishes API — 许愿池
@@ -19,6 +21,32 @@ export async function fetchWishById(id: string): Promise<WishItem> {
   const rows = data as WishItem[]
   if (!rows || rows.length === 0) throw new Error('许愿不存在')
   return rows[0]
+}
+
+/** Active models drive new wishes; historical models remain available for old wishes. */
+export async function fetchWishModels(activeOnly = true): Promise<ModelOption[]> {
+  let query = supabase.from('wish_model_options')
+    .select('model_key,label,emoji,description,cost_note,billing_type,quota_multiplier')
+    .order('sort_order').order('model_key')
+  if (activeOnly) query = query.eq('is_active', true)
+  const { data, error } = await query.abortSignal(AbortSignal.timeout(COMMUNITY_REQUEST_TIMEOUT_MS))
+  if (error) throw new Error('获取模型列表失败：' + error.message)
+  return (data ?? []).map(row => {
+    const multiplier = row.quota_multiplier == null ? null : Number(row.quota_multiplier)
+    if (!row.model_key || !row.label || !['weekly-quota', 'free'].includes(row.billing_type) ||
+        (multiplier !== null && (!Number.isFinite(multiplier) || multiplier < 0))) {
+      throw new Error('模型配置不完整，请联系管理员')
+    }
+    return {
+      value: row.model_key as string,
+      label: row.label as string,
+      emoji: (row.emoji ?? '') as string,
+      desc: (row.description ?? '') as string,
+      costNote: row.cost_note as string | null,
+      billing: row.billing_type as ModelOption['billing'],
+      quotaMultiplier: multiplier,
+    }
+  })
 }
 
 /** 用积分支付许愿服务费 */

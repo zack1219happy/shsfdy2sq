@@ -7,7 +7,7 @@ import { useValidationVisibility } from '@/hooks/useValidationVisibility'
 import dynamic from 'next/dynamic'
 import FaIcon from '@/components/FaIcon'
 import { UserName } from '@/components/UserName'
-import { CONTACT_OPTIONS } from './constants'
+import { CONTACT_OPTIONS, type ModelOption } from './constants'
 import ModelPicker from './ModelPicker'
 import styles from '@/styles/wishes.module.css'
 
@@ -21,7 +21,7 @@ export default function WishForm({
     session,
     description, onDescriptionChange,
     contactType, onContactTypeChange, contactDetail, onContactDetailChange,
-    modelPref, onModelPrefChange,
+    modelPref, models, modelsLoading, modelsError, onRetryModels, onModelPrefChange,
     extraMoney, onExtraMoneyChange,
     budgetCap, onBudgetCapChange,
     myPoints, bothAnswered, pointsNeeded,
@@ -35,6 +35,10 @@ export default function WishForm({
     contactDetail: string
     onContactDetailChange: (v: string) => void
     modelPref: string
+    models: ModelOption[]
+    modelsLoading: boolean
+    modelsError: string | null
+    onRetryModels: () => void
     onModelPrefChange: (v: string) => void
     extraMoney: string
     onExtraMoneyChange: (v: string) => void
@@ -128,7 +132,8 @@ export default function WishForm({
                         想用哪个 AI 模型？
                         <span className={styles.formLabelExtra}>（默认不用管）</span>
                     </label>
-                    <ModelPicker value={modelPref} onChange={onModelPrefChange} />
+                    <ModelPicker value={modelPref} options={models} loading={modelsLoading} onChange={onModelPrefChange} />
+                    {modelsError && <p role="alert" className={styles.formError}>{modelsError} <button type="button" onClick={onRetryModels}>重试</button></p>}
                 </div>
 
                 {/* 加钱 */}
@@ -200,7 +205,7 @@ export default function WishForm({
 
                 <button
                     className={styles.submitBtn}
-                    disabled={submitting}
+                    disabled={submitting || modelsLoading || !!modelsError || !models.length}
                     onClick={handleFormSubmit}
                 >
                     {submitting ? (

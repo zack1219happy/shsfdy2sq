@@ -76,12 +76,13 @@ test('注册表从数据库条目恢复历史路径，并复用缓存', async ()
   }
 })
 
-test('费用说明仍然采用原有额度和模型倍率', async () => {
-  const { MODEL_OPTIONS, estimateTier, serviceFeeToPoints } = await import('../src/app/wishes/new/_parts/constants')
-  expect(MODEL_OPTIONS[0].costNote).toBe('周额度 ¥40，1% = ¥0.4；简单 0.1%～2%，中等 10%～20%')
-  expect(MODEL_OPTIONS[1].costNote).toBe('约为 Luna ×6；简单 0.6%～12%，中等 60%～120%')
-  expect(estimateTier([0, 0], 'luna').serviceFee).toBe(0.5)
-  expect(estimateTier([1, 1], 'terra').serviceFee).toBe(3)
+test('费用说明使用实际模型配置，不推算缺失的用量', async () => {
+  const { estimateTier, serviceFeeToPoints } = await import('../src/app/wishes/new/_parts/constants')
+  const sol = { value: 'gpt-6.2-sol', label: '6.2 Sol', emoji: '☀️', desc: '', costNote: '限时 0.1×', billing: 'weekly-quota' as const, quotaMultiplier: 0.1 }
+  const free = { ...sol, billing: 'free' as const, quotaMultiplier: null }
+  expect(estimateTier([0, 0], sol).serviceFee).toBe(0.5)
+  expect(estimateTier([1, 1], sol).apiCostRange).toBe('按实际用量结算')
+  expect(estimateTier([1, 1], free).apiCostRange).toBe('免费')
   expect(serviceFeeToPoints(3)).toBe(600)
 })
 

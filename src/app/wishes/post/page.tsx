@@ -8,7 +8,7 @@ import FaIcon from '@/components/FaIcon'
 import { getSession } from '@/lib/auth'
 import type { UserSession } from '@/lib/auth'
 import { markNotificationsReadForPage } from '@/lib/api/notifications'
-import { fetchWishById, updateWishStatus } from '@/lib/api/wishes'
+import { fetchWishById, fetchWishModels, updateWishStatus } from '@/lib/api/wishes'
 import type { WishItem } from '@/types/wishes'
 import { WISH_STATUS_MAP, WISH_TIER_MAP } from '@/types/wishes'
 import CommentSection from '@/components/CommentSection'
@@ -16,7 +16,7 @@ import WikiContent from '@/components/WikiContent'
 import { useReturnToPrevious } from '@/components/NavigationHistory'
 import { UserName } from '@/components/UserName'
 import { showErrorToast } from '@/lib/toast'
-import { MODEL_OPTIONS } from '../new/_parts/constants'
+import type { ModelOption } from '../new/_parts/constants'
 import styles from '@/styles/forum.module.css'
 import pd from '@/styles/post-detail.module.css'
 
@@ -34,8 +34,10 @@ const STATUS_OPTIONS = [
   { value: 'cancelled', label: '已取消' },
 ]
 
+// Offline fallback for known historical records; online labels come from the database.
 const MODEL_EMOJI: Record<string, string> = {
-  ...Object.fromEntries(MODEL_OPTIONS.map((model) => [model.value, model.emoji])),
+  'gpt-6.2-sol': '☀️', 'gpt-6.1-terra': '🌍',
+  luna: '🌙', terra: '🌍', 'qwen-flash-next': '⚡',
   flash: '🔵',
   'v4-pro': '🟣',
   'glm-5.2': '🟢',
@@ -43,7 +45,8 @@ const MODEL_EMOJI: Record<string, string> = {
 }
 
 const MODEL_LABEL: Record<string, string> = {
-  ...Object.fromEntries(MODEL_OPTIONS.map((model) => [model.value, model.label])),
+  'gpt-6.2-sol': '6.2 Sol', 'gpt-6.1-terra': '6.1 Terra',
+  luna: 'GPT 5.6 Luna (Max)', terra: 'GPT 5.6 Terra (xHigh)', 'qwen-flash-next': 'Qwen3.8 Flash Next (xHigh)',
   flash: 'DeepSeek V4 Flash',
   'v4-pro': 'V4-Pro',
   'glm-5.2': 'GLM-5.2',
@@ -56,6 +59,12 @@ export default function WishPostPage() {
   const id = searchParams.get('id') || ''
 
   const [wish, setWish] = useState<WishItem | null>(null)
+  const [modelOptions, setModelOptions] = useState<ModelOption[]>([])
+  useEffect(() => {
+    let active = true
+    void fetchWishModels(false).then(items => { if (active) setModelOptions(items) }).catch(() => {})
+    return () => { active = false }
+  }, [])
   const [error, setError] = useState<string | null>(null)
   // 记录最后一次完成加载的 id，用于推导 loading，避免在 effect 中同步 setState
   const [loadedId, setLoadedId] = useState<string | null>(null)
@@ -219,7 +228,7 @@ export default function WishPostPage() {
               marginBottom: 8, display: 'flex', gap: '8px 24px', fontSize: '0.85rem',
               color: 'var(--color-text-muted)', flexWrap: 'wrap',
             }}>
-              <span>{MODEL_EMOJI[wish.model_preference] || ''} {MODEL_LABEL[wish.model_preference] || wish.model_preference}</span>
+              <span>{modelOptions.find(model => model.value === wish.model_preference)?.emoji ?? MODEL_EMOJI[wish.model_preference] ?? ''} {modelOptions.find(model => model.value === wish.model_preference)?.label ?? MODEL_LABEL[wish.model_preference] ?? wish.model_preference}</span>
               {wish.api_budget_cap != null && <span>预算上限：¥{wish.api_budget_cap}</span>}
               <span>联系方式：{wish.contact_type === 'dm' ? '站内私信' : wish.contact_type === 'wechat' ? '微信' : '手机'}</span>
               {wish.contact_detail && <span>详情：{wish.contact_detail}</span>}

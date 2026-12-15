@@ -1,35 +1,41 @@
 'use client'
 
 import { useState } from 'react'
-import { MODEL_OPTIONS } from './constants'
+import type { ModelOption } from './constants'
 import styles from '@/styles/wishes.module.css'
 
 /** AI 模型下拉选择（桌面端展开卡片式） */
-export default function ModelPicker({ value, onChange }: {
+export default function ModelPicker({ value, options, onChange, loading }: {
     value: string
+    options: ModelOption[]
+    loading: boolean
     onChange: (v: string) => void
 }) {
     const [open, setOpen] = useState(false)
-    const selected = MODEL_OPTIONS.find((m) => m.value === value) || MODEL_OPTIONS[0]
+    const selected = options.find((m) => m.value === value)
 
     return (
         <div className={styles.modelPicker}>
             <button
+                type="button"
                 className={styles.modelTrigger}
+                disabled={!selected}
+                aria-expanded={open}
                 onClick={() => setOpen(!open)}
             >
                 <span>
-                    <span className={styles.modelTriggerEmoji}>{selected.emoji}</span>
-                    {selected.label}
+                    <span className={styles.modelTriggerEmoji}>{selected?.emoji}</span>
+                    {selected?.label ?? (loading ? '正在加载模型…' : '暂无可用模型')}
                 </span>
                 <span className={`${styles.modelChevron} ${open ? styles.modelChevronOpen : ''}`}>▾</span>
             </button>
 
             {open && (
                 <div className={styles.modelDropdown}>
-                    {MODEL_OPTIONS.map((m) => (
+                    {options.map((m) => (
                         <button
                             key={m.value}
+                            type="button"
                             className={`${styles.modelOption} ${value === m.value ? styles.modelOptionActive : ''}`}
                             onClick={() => { onChange(m.value); setOpen(false) }}
                         >
