@@ -1,0 +1,452 @@
+/* ---------- 评论区容器 ---------- */
+.section {
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--color-border);
+}
+
+.sectionNoTitle {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.title {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: 20px;
+}
+
+/* ---------- 标题行 + 手动刷新 ---------- */
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sectionHeader .title {
+  margin-bottom: 0;
+}
+
+.refreshBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 4px;
+  font-size: 0.82rem;
+  color: var(--color-text-light);
+  cursor: pointer;
+  transition: color 0.2s;
+  line-height: 1;
+}
+
+.refreshBtn:hover:not(:disabled) {
+  color: var(--color-primary);
+}
+
+.refreshBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.refreshBtnCooling {
+  color: var(--color-primary);
+}
+
+.refreshCooldown {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 1.6em;
+  text-align: center;
+}
+
+/* ---------- 表单 ---------- */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 32px;
+}
+
+.editorWrap {
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+}
+
+.editorLoading {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--color-text-light);
+  font-size: 0.85rem;
+}
+
+.editorWrap .editorWrapInner {
+  border: none !important;
+  border-radius: 0 !important;
+  height: 200px;
+}
+
+/* 编辑器预览：模拟评论正文的 pre-wrap 换行（预览所见即所得） */
+.editorPreviewContent {
+  white-space: pre-wrap;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field label {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.field input,
+.field textarea {
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  font-size: 0.9rem;
+  font-family: var(--font-sans);
+  color: var(--color-text);
+  background: var(--color-bg);
+  transition: border-color 0.15s;
+}
+
+.field input:focus,
+.field textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+.submitBtn {
+  align-self: flex-end;
+  padding: 8px 20px;
+  background: var(--color-primary);
+  color: #fff;
+  border: none;
+  border-radius: var(--border-radius);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.15s;
+}
+
+.submitBtn:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+}
+
+.submitBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.submitBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- 回复标签 ---------- */
+.replyTag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--color-active-bg);
+  border-radius: var(--border-radius);
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.replyTag strong {
+  color: var(--color-text);
+}
+
+.replyTagClose {
+  margin-left: auto;
+  background: none;
+  border: none;
+  font-size: 1rem;
+  cursor: pointer;
+  color: var(--color-text-light);
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: var(--border-radius);
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.replyTagClose:hover {
+  background: var(--color-hover-bg);
+  color: var(--color-text);
+}
+
+/* ---------- 评论列表 ---------- */
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ---------- 顶层卡片 + 其回复的容器 ---------- */
+.topGroup {
+  padding-bottom: 4px;
+}
+
+/* ---------- 单条评论卡片（无边框） ---------- */
+.comment {
+  padding: 10px 0;
+}
+
+.commentMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 0.8rem;
+  border-radius: var(--border-radius);
+  transition: background 0.12s;
+}
+
+.commentMeta:hover {
+  background: var(--color-toc-bg);
+}
+
+.commentAuthor {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.commentDate {
+  color: var(--color-text-light);
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* ---------- 回复指示器（CommentCard 中显示 "回复 xxx"） ---------- */
+.replyIndicator {
+  font-weight: 400;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.replyIndicator strong {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+/* ---------- 可点击的正文（click-to-reply） ---------- */
+.commentBody {
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 4px 0;
+  border-radius: var(--border-radius);
+  transition: background 0.12s;
+}
+
+/* ---------- 统一回复（两行：meta + 多行内容） ---------- */
+.unifiedReply {
+  padding: 8px 0;
+}
+
+.replyMeta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 2px;
+  font-size: 0.82rem;
+  border-radius: var(--border-radius);
+  transition: background 0.12s;
+}
+
+.replyMeta:hover {
+  background: var(--color-toc-bg);
+}
+
+.replyAuthor {
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.replyVerb {
+  color: var(--color-text-light);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.replyTarget {
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.replyDate {
+  color: var(--color-text-light);
+  font-size: 0.78rem;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.replyContent {
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 2px 0;
+  border-radius: var(--border-radius);
+  transition: background 0.12s;
+}
+
+/* ---------- 嵌套回复容器 ---------- */
+.replies {
+  margin-left: 16px;
+  margin-top: 4px;
+  border-left: 2px solid var(--color-border);
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* ---------- 状态 ---------- */
+.loading,
+.error,
+.empty {
+  text-align: center;
+  padding: 24px;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.error {
+  color: #d32f2f;
+}
+
+/* ---------- 删除按钮 ---------- */
+.deleteBtn {
+  margin-left: 8px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-light);
+  opacity: 0;
+  transition: opacity 0.15s;
+  padding: 2px;
+  border-radius: var(--border-radius);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.commentMeta:hover .deleteBtn,
+.replyMeta:hover .deleteBtn {
+  opacity: 1;
+}
+
+.deleteBtn:hover {
+  color: #dc2626;
+  background: var(--color-hover-bg);
+}
+
+/* ---------- 已删除评论 ---------- */
+.commentDeleted {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.deletedLabel {
+  font-size: 0.82rem;
+  color: var(--color-text-light);
+  font-style: italic;
+  margin-left: 8px;
+}
+
+/* ---------- 锚点高亮动画 ---------- */
+@keyframes highlightFade {
+  0% { background-color: rgba(26, 115, 232, 0.2); }
+  100% { background-color: transparent; }
+}
+
+.highlight {
+  border-radius: var(--border-radius);
+  animation: highlightFade 1s steps(1) forwards;
+}
+
+/* ---------- 移动端适配 ---------- */
+
+@media (max-width: 768px) {
+  .section {
+    margin-top: 32px;
+    padding-top: 16px;
+  }
+
+  .title {
+    font-size: 1.1rem;
+    margin-bottom: 14px;
+  }
+
+  /* 手机上用户名不跳转；点击用户名仍由评论元信息栏处理回复。 */
+  .commentMeta :global(.userName),
+  .replyMeta :global(.userName) {
+    pointer-events: none;
+  }
+
+  .form {
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+
+  .editorWrap .editorWrapInner {
+    height: 140px;
+  }
+
+  .commentBody {
+    font-size: 0.85rem;
+  }
+
+  .replies {
+    margin-left: 10px;
+    padding-left: 10px;
+  }
+
+  .replyContent {
+    font-size: 0.82rem;
+  }
+
+  /* 移动端：删除按钮始终可见（无 hover） */
+  .deleteBtn {
+    opacity: 0.6;
+  }
+
+  .commentMeta:hover .deleteBtn,
+  .replyMeta:hover .deleteBtn {
+    opacity: 0.6;
+  }
+}
+
+.editorActivate { display: block; width: 100%; min-height: 76px; padding: 14px; border: 0; background: transparent; color: var(--color-text-light); text-align: left; font: inherit; cursor: text; }
+.editorActivate:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+
+/* 评论头部允许在窄屏换行，避免用户名与时间互相挤压。 */
+.form { scroll-margin-top: 64px; min-width: 0; }
+.commentMeta, .replyMeta { flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.replyMeta .replyAuthor, .replyMeta .replyTarget { white-space: normal; overflow-wrap: anywhere; }
+.replyTag { max-width: 100%; overflow-wrap: anywhere; }
+.replyTag > span { min-width: 0; }

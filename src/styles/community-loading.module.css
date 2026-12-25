@@ -1,0 +1,55 @@
+.loading {
+  display: grid;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: .25rem;
+  padding: 1.25rem 1rem 1.6rem;
+  color: var(--color-text-muted, #5e636c);
+  font-size: .92rem;
+  letter-spacing: .025em;
+  text-align: center;
+}
+
+.scene {
+  position: relative;
+  width: min(300px, 100%);
+  aspect-ratio: 360 / 204;
+}
+
+.canvas,
+.still {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.canvas { visibility: hidden; }
+.scene[data-animated='true'] .canvas { visibility: visible; }
+.scene[data-animated='true'] .still { visibility: hidden; }
+
+.compact {
+  padding: .7rem .5rem 1rem;
+  font-size: .86rem;
+}
+
+.compact .scene { width: min(184px, 100%); }
+
+.static {
+  padding: .5rem;
+  gap: .1rem;
+  font-size: .84rem;
+}
+
+.static .scene { width: min(110px, 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .scene[data-animated='true'] .canvas { visibility: hidden; }
+  .scene[data-animated='true'] .still { visibility: visible; }
+}

@@ -1,0 +1,296 @@
+.filepad {
+  position: fixed;
+  left: 60px;
+  top: 0;
+  width: 300px;
+  height: 100vh;
+  background: #f8f9fa;
+  z-index: 999;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 1px 0 0 rgba(0,0,0,0.06);
+}
+
+/* ---- 标题行 ---- */
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 64px;
+  padding: 0 16px 0 27.5px;
+  border-bottom: 1px solid #e4e6e9;
+  flex-shrink: 0;
+}
+
+.titleIcon {
+  font-size: 1rem;
+  color: #1a1a1a;
+}
+
+.titleText {
+  font-size: 1.08rem;
+  font-weight: 600;
+  color: #1a1a1a;
+}
+
+.searchBtn,
+.createBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--border-radius);
+  color: var(--color-text-light);
+  font-size: 0.85rem;
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.searchBtn { margin-left: auto; }
+.createBtn { margin-left: 0; }
+
+.searchBtn:hover,
+.createBtn:hover {
+  background: var(--color-hover-bg);
+  color: var(--color-primary);
+}
+
+/* ---- 树容器 ---- */
+
+.treeContainer {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+/* ---- 文件夹行 ---- */
+
+.treeFolder,
+.treeFolder:visited {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 8px;
+  padding: 6px 8px;
+  text-decoration: none;
+  color: #1a1a1a;
+  font-size: 0.95rem;
+  border-radius: var(--border-radius);
+  transition: background 0.1s;
+}
+.treeFolder:hover {
+  background: #e4e6e9;
+}
+a.treeFolder[data-active] {
+  background: #dbeafe;
+}
+a.treeFolder[data-active]:hover {
+  background: #c7d9f0;
+}
+
+.chevronSlot {
+  width: 12px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.chevron {
+  font-size: 0.66rem;
+  transition: transform 0.15s;
+  color: #8a8f99;
+}
+
+.treeIcon {
+  font-size: 0.9rem;
+  width: 16px;
+  flex-shrink: 0;
+  color: #5e636c;
+}
+
+/* ---- 页面 ---- */
+
+.treePage,
+.treePage:visited {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 6px 8px;
+  margin: 0 8px;
+  text-decoration: none;
+  color: #1a1a1a;
+  font-size: 0.95rem;
+  transition: background 0.1s;
+  border-radius: var(--border-radius);
+}
+.treePage:hover {
+  background: #e4e6e9;
+}
+a.treePage[data-active] {
+  background: #dbeafe;
+}
+a.treePage[data-active]:hover {
+  background: #c7d9f0;
+}
+
+.treeLabel {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- details/summary 重置（文件夹折叠用） ---- */
+
+.detailsReset {
+  /* 不加任何 margin/padding — 由内部 summary/子节点各自负责 */
+}
+
+.detailsReset > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.detailsReset > summary::-webkit-details-marker,
+.detailsReset > summary::marker {
+  display: none;
+}
+
+.detailsReset summary .chevron {
+  transition: transform 0.15s;
+}
+
+.detailsReset[open] > summary .chevron {
+  transform: rotate(90deg);
+}
+
+/* ---- 折叠 / 展开按钮 ---- */
+
+.collapseBtn {
+  position: absolute;
+  top: 22px;
+  right: -12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: #f8f9fa;
+  color: #8a8f99;
+  font-size: 0.7rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 1px 0 3px rgba(0,0,0,0.08);
+  z-index: 1;
+  transition: color 0.1s, background 0.1s;
+}
+.collapseBtn:hover {
+  color: #1a1a1a;
+  background: #e4e6e9;
+}
+
+.expandBtn {
+  position: fixed;
+  left: 54px;
+  top: 22px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: #f8f9fa;
+  color: #8a8f99;
+  font-size: 0.7rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 1px 0 3px rgba(0,0,0,0.08);
+  z-index: 1000;
+  transition: color 0.1s, background 0.1s;
+}
+.expandBtn:hover {
+  color: #1a1a1a;
+  background: #e4e6e9;
+}
+
+/* ---------- 移动端：遮罩层 ---------- */
+.menuBtn {
+  display: none;
+}
+
+.backdrop {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .menuBtn {
+    display: flex;
+    position: fixed;
+    left: 8px;
+    top: 8px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: #f8f9fa;
+    color: #5e636c;
+    font-size: 0.85rem;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+    z-index: 1198;
+    transition: background 0.1s;
+  }
+  .menuBtn:hover {
+    background: #e4e6e9;
+  }
+
+  .filepad {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(var(--filepad-mobile-width), 100%);
+    height: 100%;
+    z-index: 1200;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: none;
+  }
+
+  .filepadOpen {
+    transform: translateX(0);
+    box-shadow: 2px 0 12px rgba(0, 0, 0, 0.15);
+  }
+
+  .backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.4);
+    z-index: 1199;
+  }
+
+  .backdropVisible {
+    display: block;
+  }
+
+  .collapseBtn {
+    display: none;
+  }
+
+  .expandBtn {
+    display: none;
+  }
+
+  .titleRow {
+    padding-left: 16px;
+  }
+}
+
+.lazyStatus { padding: 16px; color: var(--color-text-muted); font-size: .85rem; }

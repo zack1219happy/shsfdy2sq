@@ -1,0 +1,80 @@
+# next.js
+.next/
+out/
+
+# dependencies
+node_modules/
+
+# env
+.env
+.env*.local
+
+# ide
+.vscode/
+.idea/
+.claude/
+data/.obsidian/
+
+# os
+.DS_Store
+Thumbs.db
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# generated copies of data/ (copy-data-dev.js → dev server)
+public/data/
+
+# playwright MCP tool artifacts
+.playwright-mcp/
+playwright.config.js
+
+# playwright test output
+test-results/
+
+# local planning & AI config docs
+PLAN.md
+CLAUDE.md
+SANDBOX.md
+/SUPABASE.md
+/AUTHENTICATION.md
+
+# generated preview
+__icon_preview.html
+*-preview.html
+.*-shot.png
+.tmp-run/
+
+# local migration files (applied via Supabase API)
+/.db-backups/
+*.sql
+*.sql.txt
+supabase/migrations/
+_scripts/
+
+# Echo agent runtime state
+agents/Echo/agent.json
+
+# dev / build scripts (非运行时，含凭据风险)
+scripts/
+agents/
+
+# electron-builder output
+release/
+
+# local agent session state
+.opencode/
+.letta/
+
+supabase/.temp/
+/supabase/
+
+!/supabase/
+/supabase/*
+!/supabase/functions/
+/supabase/functions/*
+!/supabase/functions/wiki-discovery/
+/supabase/functions/wiki-discovery/*
+!/supabase/functions/wiki-discovery/handler.mjs
+!/supabase/functions/wiki-discovery/index.mjs

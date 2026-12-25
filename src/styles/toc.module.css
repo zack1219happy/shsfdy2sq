@@ -1,0 +1,162 @@
+.toc {
+  position: fixed;
+  right: 24px;
+  top: 125px;
+  width: var(--toc-actual-width, 240px);
+  background: var(--color-toc-bg);
+  border-radius: var(--border-radius);
+  padding: 16px 12px;
+  font-size: 0.85rem;
+  max-height: calc(100vh - 145px);
+  overflow-y: auto;
+  z-index: 500;
+  display: none; /* JS 动态控制显隐 */
+}
+
+/* JS 检测到足够空间时显示 */
+html[data-toc-visible="true"] .toc {
+  display: block;
+}
+
+.titleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.title {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.navBtns {
+  display: flex;
+  gap: 2px;
+}
+
+.navBtn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--color-text-light);
+  padding: 4px 6px;
+  border-radius: var(--border-radius);
+  font-size: 0.8rem;
+  transition: color 0.15s, background-color 0.15s, transform 0.15s;
+}
+.navBtn:hover {
+  color: var(--color-primary);
+  background: var(--color-active-bg);
+}
+.navBtn:active {
+  transform: scale(0.96);
+}
+
+/* 编辑模式切换按钮 */
+.editToggle {
+  position: relative;
+  margin-right: 2px;
+}
+.editToggle::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--color-border);
+}
+
+/* 编辑模式激活状态 */
+.editActive {
+  color: var(--color-primary) !important;
+  background: rgba(74, 108, 247, 0.12) !important;
+}
+.editActive:hover {
+  background: rgba(74, 108, 247, 0.18) !important;
+}
+
+.list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.list li {
+  margin: 6px 0;
+}
+
+.list a {
+  color: var(--color-text-muted);
+  text-decoration: none;
+  display: block;
+  padding: 4px 8px;
+  border-radius: var(--border-radius);
+  transition: color 0.1s, background-color 0.1s;
+}
+
+.list a:hover {
+  color: var(--color-primary);
+  background: var(--color-active-bg);
+}
+
+.active {
+  color: var(--color-primary) !important;
+  font-weight: 500;
+  background: var(--color-active-bg);
+}
+
+.h2 {
+  padding-left: 0;
+}
+
+.h3 {
+  padding-left: 16px;
+}
+
+.emptyHint {
+  color: var(--color-text-light);
+  font-size: 0.8rem;
+  padding: 4px 8px;
+}
+
+/* TOC 显隐由 JS 根据实际可用空间动态决定（见 TableOfContents.tsx） */
+
+@media (max-width: 768px) {
+  html[data-toc-visible="true"] .toc { display: none; }
+}
+
+
+/* 当前页面被其他 Wiki 页面引用 */
+.backlinks {
+  border-top: 1px solid var(--color-border);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.backlinkTitle {
+  color: var(--color-text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0 8px 4px;
+}
+
+.backlinks .list {
+  margin-bottom: 0;
+}
+
+.backlinks .list li {
+  margin: 4px 0;
+}
+
+.backlinks .list a {
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.historyItem {color:var(--color-text-muted);background:transparent;border:0;display:block;text-align:left;width:100%;font:inherit;padding:4px 8px;border-radius:var(--border-radius);cursor:pointer;}
+.historyItem:hover {color:var(--color-primary);background:var(--color-active-bg);}
+
+@media(prefers-reduced-motion:reduce){.navBtn,.list a,.historyItem{transition:none}}
+
+.historyItem.active {background:var(--color-active-bg);font-weight:500}

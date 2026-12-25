@@ -1,0 +1,509 @@
+/* ============================================
+   Admin — 审核管理页面样式
+   ============================================ */
+
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 76px 24px 60px;
+  animation: fadeIn 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+.pageWide {
+  max-width: none;
+  height: 100vh;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---- 列表 ---- */
+
+.revisionList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.revisionCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: var(--color-bg);
+  border-radius: var(--border-radius);
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.revisionCard:hover {
+  border-color: var(--color-primary);
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+
+.revisionCard:active {
+  transform: scale(0.995);
+}
+
+.revisionCardConflict {
+  border-color: #f59e0b;
+  background: #fffdf5;
+}
+
+.revisionInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.revisionTitle {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.revisionMeta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.82rem;
+  color: var(--color-text-light);
+  flex-wrap: wrap;
+}
+
+.revisionPage {
+  color: var(--color-primary);
+}
+
+.revisionActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badgePending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badgeConflict {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.chevron {
+  color: var(--color-text-light);
+  font-size: 0.85rem;
+}
+
+/* ---- 空状态 ---- */
+
+.empty {
+  text-align: center;
+  padding: 60px 24px;
+  color: var(--color-text-light);
+}
+
+.emptyIcon {
+  font-size: 2.5rem;
+  margin-bottom: 12px;
+  opacity: 0.5;
+}
+
+.emptyText {
+  font-size: 0.95rem;
+}
+
+/* ---- 编辑器 + Diff 双栏布局 ---- */
+
+.editorDiffLayout {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+}
+
+.editorPane {
+  border: 1px solid var(--color-border);
+  border-right: none;
+  border-radius: var(--border-radius) 0 0 var(--border-radius);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* MarkdownEditor 内层已有边框，去掉重复边框 */
+.editorInner {
+  border: none !important;
+  border-radius: 0 !important;
+}
+
+.diffPane {
+  border: 1px solid var(--color-border);
+  border-radius: 0 var(--border-radius) var(--border-radius) 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.diffPaneHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-hover-bg, rgba(0,0,0,0.02));
+  font-size: 0.78rem;
+  color: var(--color-text-light);
+  flex-shrink: 0;
+}
+
+.diffStats {
+  display: flex;
+  gap: 8px;
+  font-family: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', monospace;
+  font-weight: 700;
+}
+
+.diffStatsAdd {
+  color: #16a34a;
+}
+
+.diffStatsDel {
+  color: #dc2626;
+}
+
+.diffPaneBody {
+  flex: 1;
+  overflow-y: auto;
+  font-family: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', monospace;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.diffLine {
+  display: flex;
+  padding: 0 12px;
+  cursor: pointer;
+  transition: background 0.1s;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.diffLine:hover {
+  background: var(--color-hover-bg);
+}
+
+.diffLineAdd {
+  background: #f0fdf4;
+  box-shadow: inset 3px 0 0 #16a34a;
+}
+
+.diffLineAdd:hover {
+  background: #dcfce7;
+}
+
+.diffLineDel {
+  background: #fef2f2;
+  box-shadow: inset 3px 0 0 #dc2626;
+}
+
+.diffLineDel:hover {
+  background: #fee2e2;
+}
+
+.diffLineNum {
+  width: 40px;
+  text-align: right;
+  padding-right: 12px;
+  color: var(--color-text-light);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.diffLineContent {
+  flex: 1;
+  padding: 0 4px;
+}
+
+.diffLinePrefix {
+  width: 20px;
+  flex-shrink: 0;
+  font-weight: 700;
+  user-select: none;
+}
+
+.diffLinePrefixAdd {
+  color: #16a34a;
+}
+
+.diffLinePrefixDel {
+  color: #dc2626;
+}
+
+/* ---- 加载/错误 ---- */
+
+.loading {
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--color-text-light);
+  font-size: 0.9rem;
+}
+
+.error {
+  text-align: center;
+  padding: 48px 16px;
+  color: #dc2626;
+  font-size: 0.9rem;
+}
+
+/* ---- Tab 导航 ---- */
+
+.tabNav {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: var(--border-radius) var(--border-radius) 0 0;
+  font-size: 0.88rem;
+  font-weight: 400;
+  cursor: pointer;
+  background: transparent;
+  color: var(--color-text-secondary);
+  transition: background 0.15s, color 0.15s;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+}
+
+.tabBtn:hover {
+  color: var(--color-text);
+  background: var(--color-hover-bg, rgba(0,0,0,0.03));
+}
+
+.tabBtnActive {
+  font-weight: 600;
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+  background: transparent;
+}
+
+.tabBtnActive:hover {
+  background: transparent;
+  color: var(--color-primary);
+}
+
+/* ---- 审核详情：一屏布局 ---- */
+
+.detailWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+  min-height: 420px;
+}
+
+.reviewHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  flex-shrink: 0;
+}
+
+.reviewTitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--color-text);
+  margin: 0 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.reviewMeta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.82rem;
+  color: var(--color-text-light);
+  flex-wrap: wrap;
+}
+
+.conflictTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.reviewBack {
+  background: none;
+  border: none;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: var(--color-text-light);
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+
+.reviewBack:hover {
+  color: var(--color-primary);
+}
+
+/* 新建页面审核的编辑器区（单编辑器，无 diff） */
+
+.prEditorWrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+}
+
+/* ---- 底部操作条 ---- */
+
+.actionBar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  background: var(--color-bg);
+  flex-shrink: 0;
+}
+
+/* ---- 奖励积分输入 ---- */
+
+.pointsField {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pointsLabel {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.pointsInput {
+  width: 64px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: 0.82rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pointsInput:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+
+.pointsInput:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---- 响应式 ---- */
+
+@media (max-width: 768px) {
+  .page {
+    padding: 16px 12px 0;
+  }
+
+  .detailWrap {
+    flex: none;
+    min-height: 0;
+  }
+
+  .page {
+    min-height: auto;
+  }
+
+  .pageWide {
+    height: auto;
+  }
+
+  .editorDiffLayout {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto;
+  }
+
+  .editorPane {
+    border: 1px solid var(--color-border);
+    border-bottom: 0;
+    border-radius: var(--border-radius) var(--border-radius) 0 0;
+    min-height: 300px;
+  }
+
+  .diffPane {
+    border-radius: 0 0 var(--border-radius) var(--border-radius);
+    min-height: 150px;
+    max-height: 40vh;
+  }
+
+  .revisionCard {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .revisionActions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

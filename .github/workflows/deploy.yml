@@ -1,0 +1,77 @@
+# ============================================
+# GitHub Pages 部署工作流
+# 将 Next.js 静态导出部署到 GitHub Pages
+# ============================================
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  # 支持手动触发
+  workflow_dispatch:
+
+# 确保只有一个部署进程在运行
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check and lint
+        run: |
+          npx next typegen
+          npx tsc --noEmit --incremental false
+          npx eslint src electron
+
+      - name: Offline regression tests
+        run: |
+          node --test e2e/conditional-community-read.test.cjs e2e/inbox-read-recovery.test.cjs e2e/wiki-discovery.test.cjs
+          npm run test:e2e -- e2e/safe-regressions.spec.ts e2e/notification-text.spec.ts e2e/mention-emoji.spec.ts e2e/tag-style.spec.ts e2e/bounty-regression.spec.ts --workers=1 --tsconfig=tsconfig.json
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Scan markdown files for new icons
+        run: node build_scripts/scan-icons.js
+
+      - name: Build static export
+        run: npm run export
+        env:
+          NEXT_PUBLIC_BASE_PATH: /shsfdy2sq
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./out
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

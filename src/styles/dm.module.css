@@ -1,0 +1,316 @@
+/* ============================================================
+   DM 页面 — 消息区域
+   ============================================================ */
+
+.page {
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* ---- 空状态 ---- */
+
+.emptyState {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #8a8f99;
+}
+
+.emptyIcon {
+  font-size: 3rem;
+  margin-bottom: 12px;
+}
+
+.emptyText {
+  font-size: 0.95rem;
+  color: #6b7280;
+  margin: 0 0 4px;
+}
+
+.emptyHint {
+  font-size: 0.8rem;
+  color: #9ca3af;
+  margin: 0;
+}
+
+/* ---- 聊天视图 ---- */
+
+.chatView {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* ---- 头部 ---- */
+
+.chatHeader {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid #e4e6e9;
+  flex-shrink: 0;
+  background: #fff;
+}
+
+.chatHeaderName {
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: #1a1a1a;
+}
+
+/* ---- 消息列表 ---- */
+
+.messageList {
+  flex: 1;
+  overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.status {
+  text-align: center;
+  color: #8a8f99;
+  font-size: 0.85rem;
+  padding: 40px 16px;
+}
+
+.sendError {
+  color: #e74c3c;
+  font-size: 0.8rem;
+  text-align: center;
+  padding: 12px 16px;
+}
+
+/* ---- 消息行 ---- */
+
+.message {
+  display: flex;
+  flex-direction: column;
+  max-width: 70%;
+  min-width: 0;
+  gap: 2px;
+}
+
+.messageMine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.messageOther {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.messageAuthor {
+  font-size: 0.75rem;
+  color: #6b7280;
+  padding: 0 4px;
+}
+
+.messageTime {
+  font-size: 0.68rem;
+  color: #9ca3af;
+  padding: 0 4px;
+}
+
+/* ---- 气泡 ---- */
+
+.bubble {
+  padding: 8px 14px;
+  border-radius: var(--border-radius);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  position: relative;
+}
+
+.bubbleContent { display: block; white-space: normal; }
+.bubbleContent > :first-child { margin-top: 0; }
+.bubbleContent > :last-child { margin-bottom: 0; }
+.bubbleContent p { margin: 0 0 2px; }
+.bubbleContent p:last-child { margin-bottom: 0; }
+.bubbleContent pre { white-space: pre; }
+
+.loadMore {
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+  padding: 8px;
+}
+
+
+.bubbleMine {
+  background: #4d7cb8;
+  color: #fff;
+  border-bottom-right-radius: 2px;
+}
+
+.bubbleOther {
+  background: #f0f2f5;
+  color: #1a1a1a;
+  border-bottom-left-radius: 2px;
+}
+
+/* callout / 折叠框在气泡内使用自己的配色，不继承父级颜色 */
+.bubble :global(.callout) { color: #1a1a1a; }
+
+/* 自己消息中的链接用灰色（不在 callout 内时） */
+.bubbleMine a {
+  color: #c8d0dc;
+}
+.bubbleMine :global(.callout) a {
+  color: var(--color-primary);
+}
+
+.bubbleRecalled {
+  background: #f5f5f5;
+  color: #9ca3af;
+  font-style: italic;
+  font-size: 0.8rem;
+}
+
+.recalledText {
+  font-style: italic;
+}
+
+/* ---- 右键菜单 ---- */
+
+/* ---- 输入区域 ---- */
+
+.inputArea {
+  flex-shrink: 0;
+  border-top: 1px solid #e4e6e9;
+  background: #fff;
+  padding: 0;
+  position: relative;
+}
+
+.editorWrap {
+  height: 200px;
+  min-width: 0;
+  position: relative;
+}
+
+.editorHint {
+  position: absolute;
+  bottom: 4px;
+  left: 8px;
+  font-size: 0.7rem;
+  color: #9ca3af;
+  pointer-events: none;
+  z-index: 5;
+  user-select: none;
+}
+
+.editorInner {
+  border: none !important;
+  border-radius: 0 !important;
+  min-width: 0;
+  min-height: 0 !important;
+}
+
+/* Markdown blocks supply their own line breaks; do not render HTML formatting whitespace. */
+.editorPreviewContent {
+  white-space: normal;
+}
+.editorPreviewContent pre { white-space: pre; }
+
+.sendBtn {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  padding: 4px 28px;
+  background: #4d7cb8;
+  color: #fff;
+  border: none;
+  border-radius: var(--border-radius);
+  cursor: pointer;
+  font-size: 0.95rem;
+  transition: background 0.15s, transform 0.15s;
+  z-index: 10;
+  line-height: 1.5;
+}
+
+.sendBtn:hover {
+  background: #3d6aa3;
+}
+
+.sendBtn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.sendBtn:disabled {
+  background: #c4cdd8;
+  cursor: not-allowed;
+}
+
+/* ---- 移动端适配 ---- */
+
+@media (max-width: 768px) {
+  .page {
+    position: fixed;
+    top: calc(48px + env(safe-area-inset-top, 0px));
+    left: 0;
+    right: 0;
+    bottom: calc(var(--bottom-tab-height) + env(safe-area-inset-bottom, 0px));
+    height: auto;
+    width: auto;
+    padding-top: 0 !important;
+  }
+
+  .chatHeader {
+    height: 56px;
+    padding: 0 12px;
+  }
+
+  .messageList {
+    padding: 12px;
+  }
+
+  .message {
+    max-width: 85%;
+  }
+
+  .bubble {
+    font-size: 0.82rem;
+  }
+}
+
+/* Keep large messages scrollable inside their bubble, not the viewport. */
+.bubbleContent, .chatHeaderName, .inputArea { min-width: 0; max-width: 100%; }
+.chatHeaderName { overflow-wrap: anywhere; }
+.bubble pre, .bubble table { max-width: 100%; overflow-x: auto; }
+.bubble table { display: block; }
+.bubble img, .bubble video, .bubble iframe { max-width: 100%; }
+@media (max-width: 768px) {
+  .editorWrap { height: clamp(130px, 28dvh, 200px); }
+  .editorInner :global([class*="paneEditor"]) { min-height: 0; }
+  .editorHint { display: none; }
+  .inputActions { display: flex; justify-content: flex-end; padding: 4px 10px 8px; }
+  .sendBtn { position: static; padding: 6px 22px; }
+  .chatHeader { min-width: 0; }
+}
+
+ .deliveryStatus { display: flex; align-items: center; gap: 2px; color: var(--color-text-light); font-size: .72rem; }
+.deliveryAction { background: transparent; border: 0; border-radius: var(--border-radius); padding: 3px 6px; font: inherit; color: var(--color-primary); cursor: pointer; }
+.deliveryAction:hover, .deliveryAction:focus-visible { background: var(--color-hover-bg); text-decoration: none; }
+.bubbleMine .bubbleContent a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+.bubbleMine .bubbleContent :global(.callout) a { color: var(--color-primary); }

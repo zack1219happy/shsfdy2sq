@@ -1,0 +1,238 @@
+/* ============================================
+   首页样式
+   ============================================ */
+
+.page {
+  padding: 76px 150px 60px;
+  animation: fadeIn 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---- Hero ---- */
+
+.hero {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+.logo {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--border-radius);
+  vertical-align: middle;
+}
+
+.heroTitle {
+  font-size: 1.8rem;
+  font-weight: 700;
+  color: var(--color-text);
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.heroSubtitle {
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0;
+}
+
+/* ---- Two-column grid ---- */
+
+.twoCol {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+/* ---- Section ---- */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sectionTitle {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- Card (通用卡片容器) ---- */
+
+.card {
+  flex: 1;
+  padding: 16px 20px;
+  background: #fff;
+  border-radius: var(--border-radius);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04);
+}
+
+/* ---- Announcement ---- */
+
+.announcementCard {
+  border-left: 3px solid var(--color-primary);
+  background: var(--color-active-bg);
+  overflow-wrap: break-word;
+  word-break: break-word;
+  min-width: 0;
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.announcementCard p {
+  margin: 0 0 8px;
+}
+
+.announcementCard p:last-child {
+  margin-bottom: 0;
+}
+
+/* ---- List (通用列表容器，用于帖子和 wiki 页面) ---- */
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.listItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+  text-decoration: none;
+  transition: color 0.15s, transform 0.15s;
+}
+
+.listItem:active {
+  transform: scale(0.96);
+}
+
+.listItem:last-child {
+  border-bottom: none;
+}
+
+.listItem:hover {
+  color: var(--color-primary);
+}
+
+.itemTitle {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  margin-right: 12px;
+}
+
+.itemMeta {
+  font-size: 0.8rem;
+  color: var(--color-text-light);
+  flex-shrink: 0;
+}
+
+.wikiTitle {
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.listItem:hover .itemTitle,
+.listItem:hover .wikiTitle {
+  color: var(--color-primary);
+}
+
+/* ---- States ---- */
+
+.status {
+  color: var(--color-text-light);
+  font-size: 0.9rem;
+  padding: 16px 0;
+}
+
+.emptyState {
+  color: var(--color-text-light);
+  font-size: 0.9rem;
+  padding: 8px 0;
+}
+
+/* ---- Responsive ---- */
+
+@media (max-width: 768px) {
+  .page {
+    padding: 76px 24px 60px;
+  }
+
+  .twoCol {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .heroTitle {
+    font-size: 1.4rem;
+  }
+
+  .logo {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* 社区首页：信息流与辅助栏目 */
+.page {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 72px clamp(24px, 5vw, 76px) 60px;
+}
+.hero { text-align: left; margin-bottom: 24px; }
+.heroTitle { justify-content: flex-start; }
+.heroSubtitle { margin-left: 50px; }
+.homeGrid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(270px, 1fr); gap: 28px; align-items: start; }
+.mainColumn { min-width: 0; }
+.rail { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.welcome { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; background: var(--color-attr-bg); border: 1px solid var(--color-border); border-radius: var(--border-radius); }
+.eyebrow { color: var(--color-primary); font-size: .78rem; font-weight: 600; margin: 0 0 5px; }
+.welcome h2 { margin: 0 0 5px; font-size: 1.25rem; }
+.welcome p:last-child { margin: 0; color: var(--color-text-muted); font-size: .85rem; }
+.noticeLink { display: inline-flex; align-items: center; gap: 6px; color: var(--color-primary); font-size: .83rem; white-space: nowrap; }
+.card { background: var(--color-bg); border: 1px solid var(--color-border); }
+.announcementCard { background: var(--color-active-bg); border-left: 3px solid var(--color-primary); }
+.moreLink { display: block; padding-top: 10px; font-size: .82rem; color: var(--color-primary); }
+@media (max-width: 1000px) {
+  .homeGrid { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 640px) {
+  .page { padding: 70px 16px 40px; }
+  .heroSubtitle { margin-left: 0; }
+  .rail { display: flex; }
+  .welcome { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .page { animation: none; } .listItem { transition: none; } .listItem:active { transform: none; } }
+
+.announcementCard { max-height: none; overflow: visible; }
+.announcementPreview { max-height: 275px; overflow: hidden; position: relative; }
+.announcementPreview::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 25px; background: linear-gradient(transparent, var(--color-active-bg)); pointer-events: none; }
+.announcementExpanded { overflow-wrap: anywhere; }
+.announcementToggle { border: 0; background: none; color: var(--color-primary); font-size: .85rem; cursor: pointer; padding: 12px 0 0; }
+.welcome > div { min-width: 0; }
+.welcome h2 { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .welcome { flex-wrap: wrap; }
+  .announcementCard { overflow-wrap: anywhere; }
+  .heroTitle { flex-wrap: wrap; }
+}

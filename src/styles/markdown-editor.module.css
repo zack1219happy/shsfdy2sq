@@ -1,0 +1,518 @@
+/* ============================================
+   MarkdownEditor — 样式（CSS Modules）
+   ============================================ */
+
+/* ---------- 容器 ---------- */
+.editor {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  min-height: 300px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.editor.editorFullscreen {
+  position: fixed;
+  z-index: 9997;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 0;
+}
+
+/* No transformed containing block while the full-screen editor is visible. */
+:global(html):has(.editorFullscreen),
+:global(body):has(.editorFullscreen) {
+  overflow: hidden;
+}
+
+:global(.page-content):has(.editorFullscreen) {
+  animation: none;
+}
+
+.editorFullscreen .pane {
+  min-height: 0;
+}
+
+.editorFullscreen .paneFull {
+  max-height: none;
+}
+
+/* ---------- 工具栏 ---------- */
+.toolbar {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  min-height: 40px;
+  flex-shrink: 0;
+}
+
+.toolbarBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--border-radius);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out;
+  outline: 0;
+}
+
+.toolbarBtn:hover,
+.toolbarBtn:focus-visible {
+  border-color: var(--color-border);
+  background: var(--color-hover-bg);
+  color: var(--color-text);
+}
+
+.toolbarBtn:active {
+  transform: scale(0.96);
+}
+
+.toolbarBtn:active {
+  background: var(--color-active-bg);
+}
+
+.toolbarBtn svg {
+  display: block;
+}
+
+.toolbarDivider {
+  display: inline-block;
+  width: 0;
+  height: 20px;
+  margin: 0 4px;
+  border-right: 1px solid var(--color-border);
+  font-size: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* ---------- 编辑区 + 预览区 ---------- */
+.ground {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.paneEditor {
+  border-right: 1px solid var(--color-border);
+}
+
+/* 根因修复：让 @uiw/react-codemirror 的 wrapper（.cm-theme-light）
+   在 flex column 中拉伸填满 pane，使嵌套的 height: 100% 链生效 */
+.paneEditor > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.panePreview {
+  background: var(--color-bg);
+}
+
+.paneHidden {
+  display: none;
+}
+
+.paneFull {
+  flex: 1 1 100%;
+  border-right: none;
+}
+
+@media (max-width: 768px) {
+  .ground {
+    flex-direction: column;
+  }
+  .paneEditor {
+    border-right: none;
+    border-bottom: 1px solid var(--color-border);
+    min-height: 200px;
+  }
+  .panePreview {
+    min-height: 200px;
+    max-height: 50%;
+  }
+}
+
+/* ---------- CodeMirror 覆写 ---------- */
+.paneEditor :global(.cm-editor) {
+  height: 100%;
+  outline: none;
+}
+
+.paneEditor :global(.cm-editor.cm-focused) {
+  outline: none;
+}
+
+.paneEditor :global(.cm-scroller) {
+  font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow: auto;
+}
+
+.paneEditor :global(.cm-content) {
+  padding: 8px 0;
+}
+
+.paneEditor :global(.cm-gutters) {
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.paneEditor :global(.cm-line) {
+  padding: 0 12px;
+}
+
+/* 行背景在文本层（z-index: auto），选中在半透明层（z-index: 1）之上 */
+.paneEditor :global(.cm-activeLine) {
+  background: var(--color-hover-bg);
+}
+
+.paneEditor :global(.cm-activeLineGutter) {
+  background: var(--color-hover-bg);
+}
+
+.paneEditor :global(.cm-cursor) {
+  border-left-color: var(--color-primary);
+}
+
+/* 选中高亮 — z-index 在最上层，但 pointer-events: none 让鼠标穿透到文本层 */
+.paneEditor :global(.cm-selectionLayer) {
+  z-index: 1 !important;
+  pointer-events: none;
+}
+
+.paneEditor :global(.cm-selectionBackground) {
+  background: rgba(26, 115, 232, 0.2) !important;
+}
+
+/* 浏览器原生 ::selection 备用 */
+.paneEditor :global(.cm-content) ::selection {
+  background: rgba(26, 115, 232, 0.2);
+}
+
+/* ---------- 预览区 ---------- */
+.previewArea {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--color-bg);
+}
+
+.previewContent {
+  padding: 16px 20px;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  word-wrap: break-word;
+}
+
+/* ---------- 对话框 ---------- */
+/* ---------- 表单 ---------- */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.label {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  font-size: 14px;
+  color: var(--color-text);
+  background: var(--color-bg);
+  font-family: inherit;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
+}
+
+.select {
+  cursor: pointer;
+}
+
+.textarea {
+  font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 13px;
+  resize: vertical;
+  min-height: 120px;
+}
+
+/* ---------- 图片上传对话框 ---------- */
+.uploadDialogBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.uploadZone {
+  border: 2px dashed var(--color-border);
+  border-radius: var(--border-radius-lg);
+  padding: 28px 20px;
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+  background: var(--color-hover-bg);
+  outline: none;
+  user-select: none;
+}
+
+.uploadZone:hover {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-bg));
+}
+
+.uploadZone:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.2);
+}
+
+.uploadZoneActive {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-bg));
+}
+
+.uploadZoneDisabled {
+  opacity: 0.7;
+  cursor: default;
+  pointer-events: none;
+}
+
+.uploadZoneContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.uploadIcon {
+  font-size: 32px;
+  color: var(--color-text-light);
+  margin-bottom: 4px;
+}
+
+.uploadSpinner {
+  font-size: 24px;
+  color: var(--color-primary);
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.uploadZoneText {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.uploadZoneSubtext {
+  font-size: 12px;
+  color: var(--color-text-light);
+}
+
+.uploadPreview {
+  max-width: 200px;
+  max-height: 120px;
+  border-radius: var(--border-radius);
+  object-fit: contain;
+  margin-bottom: 4px;
+}
+
+.uploadSuccessHint {
+  font-size: 13px;
+  color: #22c55e;
+  font-weight: 500;
+}
+
+.uploadError {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, #ef4444 10%, var(--color-bg));
+  border: 1px solid color-mix(in srgb, #ef4444 30%, var(--color-bg));
+  border-radius: var(--border-radius);
+  color: #ef4444;
+  font-size: 13px;
+}
+
+.uploadField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.uploadLabel {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.uploadInput {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  font-size: 14px;
+  color: var(--color-text);
+  background: var(--color-bg);
+  font-family: inherit;
+}
+
+.uploadInput:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
+}
+
+.uploadInput::placeholder {
+  color: var(--color-text-light);
+}
+
+
+
+/* ---------- 文件槽状态 ---------- */
+.fileSlotState {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  background: var(--color-attr-bg);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.fileSlotState small,
+.fileSlotMuted {
+  color: var(--color-text-light);
+}
+
+.uploadSuccessIcon {
+  color: #16a34a;
+  font-size: 30px;
+}
+
+.formatPreview { display: grid; gap: 12px; min-width: 0; color: var(--color-text); }
+.formatPreview p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.formatCounts { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-left: 18px; margin: 0; font-size: .88rem; }
+.formatColumns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.formatColumns label { display: grid; gap: 6px; min-width: 0; font-size: .88rem; }
+.formatColumns textarea { width: 100%; min-width: 0; box-sizing: border-box; min-height: 180px; height: min(32vh,300px); padding: 9px; resize: vertical; font: inherit; line-height: 1.5; color: var(--color-text); background: var(--color-bg); border: 1px solid var(--color-border); border-radius: var(--border-radius); }
+@media (max-width: 600px) { .formatColumns { grid-template-columns: minmax(0,1fr); } .formatColumns textarea { min-height: 95px; height: 17vh; } }
+
+/* Sandbox source editing uses the shared dialog and buttons. */
+.sandboxSourceForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sandboxSourceToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sandboxSourceToolbar .select {
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 180px;
+  box-sizing: border-box;
+}
+
+.sandboxImportBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  margin-left: auto;
+}
+
+.sandboxSourceCode {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: min(50dvh, 460px);
+  min-height: 140px;
+  padding: 12px;
+  line-height: 1.6;
+  resize: vertical;
+  tab-size: 2;
+}
+
+
+.sandboxSourceError {
+  margin: 0;
+  color: var(--color-danger, #d44);
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .dialogWide .dialogBody { padding: 12px; }
+  .sandboxSourceForm { gap: 12px; }
+  .sandboxSourceCode { height: 44dvh; }
+}

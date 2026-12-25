@@ -1,0 +1,158 @@
+name: Build and publish desktop release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - id: targets
+        shell: bash
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import json
+          targets = [
+            dict(os="windows-latest", platform="win", arch="x64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --win portable nsis --x64 --publish never"),
+            dict(os="ubuntu-24.04-arm", platform="linux", arch="arm64", command="node build_scripts/prepare-desktop-app.js && npx electron-builder --linux deb --arm64 --publish never"),
+            dict(os="ubuntu-24.04", platform="webview", arch="x64", command="python3 desktop-webview/build.py"),
+          ]
+          print("matrix=" + json.dumps({"include": targets}, separators=(",", ":")))
+          PYTHON
+
+  build:
+    needs: plan
+    name: Build ${{ matrix.platform }}_${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify release version
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build static application
+        run: npm run export
+        env:
+          NEXT_PUBLIC_BASE_PATH: ''
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+
+      - name: Setup Go for WebView2
+        if: matrix.platform == 'webview'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-webview/go.mod
+          cache-dependency-path: desktop-webview/go.sum
+
+      - name: Install Windows resource compiler
+        if: matrix.platform == 'webview'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils-mingw-w64-x86-64
+
+      - name: Prepare community application icon
+        if: matrix.platform != 'webview'
+        run: node build_scripts/prepare-app-icon.js
+
+      - name: Package desktop application
+        run: ${{ matrix.command }}
+
+      - name: Verify and stage WebView2 package
+        if: matrix.platform == 'webview'
+        shell: bash
+        run: |
+          (cd desktop-webview && go test ./...)
+          mkdir -p "release/$GITHUB_REF_NAME"
+          cp release/portable-perf/community-webview2-preview.exe "release/$GITHUB_REF_NAME/上中二旦社区-$VERSION-webview_x64.exe"
+
+      - name: Upload Windows installer
+        if: matrix.platform == 'win'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-win-x64-setup
+          path: release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-win_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-${{ matrix.platform }}_${{ matrix.arch }}.exe
+            release/${{ github.ref_name }}/上中二旦社区-${{ env.VERSION }}-${{ matrix.platform }}_${{ matrix.arch }}.deb
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download desktop packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Prepare and publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version="${tag#v}"
+          platforms=(win_x64 win_x64-setup linux_arm64 webview_x64)
+          if [[ "$version" == *-* ]]; then
+            release_flags=(--prerelease --latest=false)
+          else
+            release_flags=(--prerelease=false --latest)
+          fi
+          assets=()
+          for platform in "${platforms[@]}"; do
+            ext=deb
+            if [[ "$platform" = win_* || "$platform" = webview_* ]]; then ext=exe; fi
+            original="上中二旦社区-$version-$platform.$ext"
+            filename="shangzhongerdan-community-$version-$platform.$ext"
+            mv "release-assets/$original" "release-assets/$filename"
+            assets+=("release-assets/$filename#$original")
+          done
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "上中二旦社区 $version" --notes-file "docs/releases/$version.md" --draft --verify-tag
+          fi
+          gh release upload "$tag" "${assets[@]}" --clobber
+          gh release edit "$tag" --title "上中二旦社区 $version" --notes-file "docs/releases/$version.md" --draft=false "${release_flags[@]}"
