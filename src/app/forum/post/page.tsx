@@ -258,7 +258,7 @@ function ForumPostPageInner() {
                 ) : (
                     <div className={pd.detail}>
                         <BountyStatus bounty={meta?.bounty??null}/>
-                        {meta&&<PostHistory id={postId} author={post.author_id} version={meta.version}/> }
+                        {meta?.bounty&&<PostHistory id={postId} author={post.author_id} version={meta.version}/>}
                         <div className={pd.detailBody}>
                             <WikiContent content={post.content} className="wiki-body" contextUserId={post.author_id} />
                         </div>
