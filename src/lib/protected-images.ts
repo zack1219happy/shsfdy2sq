@@ -1,4 +1,5 @@
 'use client'
+import { browserClientKind, communityClientHeaders } from './client-version'
 import { SUPABASE_URL } from './constants'
 import { getSessionIdentity } from './auth'
 import { supabase } from './supabase'
@@ -44,7 +45,7 @@ async function flush(){
       }
       const missing=chunk.filter(p=>!result.has(p))
       if(missing.length){
-        const r=await fetch(SUPABASE_URL+'/functions/v1/image-gateway',{method:'POST',headers:{'Content-Type':'application/json',apikey:process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!},body:JSON.stringify({paths:missing}),signal:AbortSignal.timeout(45000)})
+        const r=await fetch(SUPABASE_URL+'/functions/v1/image-gateway',{method:'POST',headers:{...communityClientHeaders(browserClientKind()),'Content-Type':'application/json',apikey:process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!},body:JSON.stringify({paths:missing}),signal:AbortSignal.timeout(45000)})
         if(r.ok){const data=await r.json() as {images?:{path:string;signedUrl:string}[]};for(const row of data.images??[])if(missing.includes(row.path)&&communityImagePath(row.signedUrl)===row.path)result.set(row.path,row.signedUrl)}
       }
     }catch{/* A failed read is never treated as a permission grant. */}

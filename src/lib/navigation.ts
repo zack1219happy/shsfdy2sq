@@ -1,3 +1,4 @@
+import { communityClientHeaders } from './client-version'
 import { conditionalCommunityRead } from './conditional-community-read'
 import fs from 'fs'
 import path from 'path'
@@ -12,6 +13,7 @@ function getSupabase() {
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    { global: { headers: communityClientHeaders('build') } },
   )
 }
 

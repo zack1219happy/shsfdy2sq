@@ -161,18 +161,15 @@ export async function syncOffline() {
       } else {
         const request = (p_hashes:Record<string,string>) => supabase.rpc('get_offline_public_snapshot_delta',{p_hashes}).abortSignal(AbortSignal.timeout(60000))
         const result = await request(manifest)
-        if (missingRpc(result.error)) {
-          const full = await supabase.rpc('get_offline_public_snapshot_v3').abortSignal(AbortSignal.timeout(60000))
-          if (full.error) throw new Error(full.error.message)
-          data = full.data as Snapshot
-        } else {
-          if (result.error) throw new Error(result.error.message)
-          try { data = mergeSnapshotDelta(previous,result.data) }
-          catch {
-            const repair = await request({})
-            if (repair.error) throw new Error(repair.error.message)
-            data = mergeSnapshotDelta(null,repair.data)
-          }
+        // The pre-v2 compatibility full-snapshot RPC is retired.
+        // Keep the supported delta repair path without falling back to a
+        // much larger obsolete response or discarding the saved snapshot.
+        if (result.error) throw new Error(result.error.message)
+        try { data = mergeSnapshotDelta(previous,result.data) }
+        catch {
+          const repair = await request({})
+          if (repair.error) throw new Error(repair.error.message)
+          data = mergeSnapshotDelta(null,repair.data)
         }
       }
       if (!data || data.version !== 1 || !offlineSections.every(k => Array.isArray(data[k])) || !hasCurrentSnapshot(data)) throw new Error('云端快照格式不正确')

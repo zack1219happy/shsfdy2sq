@@ -3,9 +3,9 @@
 import { useEffect, useRef } from 'react'
 import { BASE_PATH } from '@/lib/constants'
 import styles from '@/styles/community-loading.module.css'
+import { makeBucketSimulation } from '@/lib/community-loading-physics'
 
-type Physics = typeof import('@/lib/community-loading-physics')
-type Simulation = NonNullable<ReturnType<Physics['makeBucketSimulation']>>
+type Simulation = NonNullable<ReturnType<typeof makeBucketSimulation>>
 type Variant = 'page' | 'compact' | 'static'
 type Lease = { priority: number; start: () => void; stop: () => void }
 
@@ -25,24 +25,23 @@ function reconcileLeases() {
   activeLease?.start()
 }
 
-let physicsPromise: Promise<Physics> | null = null
 let spritePromise: Promise<HTMLImageElement> | null = null
-function loadPhysics() {
-  if (!physicsPromise) {
-    physicsPromise = import('@/lib/community-loading-physics').catch(cause => {
-      physicsPromise = null
-      throw cause
-    })
-  }
-  return physicsPromise
-}
 function loadSprite() {
   if (!spritePromise) {
-    spritePromise = new Promise<HTMLImageElement>((resolve,reject) => {
+    spritePromise = new Promise<HTMLImageElement>((resolve, reject) => {
       const sprite = new Image()
-      sprite.onload = () => resolve(sprite)
-      sprite.onerror = () => reject(new Error('无法载入加载动画素材'))
-      sprite.src = `${BASE_PATH}/community-loading-bucket.svg`
+      const finish = (error?: Error) => {
+        window.clearTimeout(timer)
+        sprite.onload = sprite.onerror = null
+        if (error) reject(error)
+        else resolve(sprite)
+      }
+      const timer = window.setTimeout(() => finish(new Error('加载动画素材超时')), 2500)
+      sprite.onload = () => finish()
+      sprite.onerror = () => finish(new Error('无法载入加载动画素材'))
+      // Single canonical SVG in public/; inlined in the desktop/web build.
+      // The local URL fallback is for environments that do not run Next config.
+      sprite.src = process.env.NEXT_PUBLIC_COMMUNITY_BUCKET_SPRITE || `${BASE_PATH}/community-loading-bucket.svg`
     }).catch(cause => {
       spritePromise = null
       throw cause
@@ -72,7 +71,7 @@ export default function CommunityLoading({
     if (!scene || !canvas || variant === 'static') return
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let intersecting = typeof IntersectionObserver === 'undefined'
-    let frame = 0, previous = 0, run = 0
+    let frame = 0, previous = 0, run = 0, retry = 0, failures = 0
     let running = false, disposed = false
     let simulation: Simulation | null = null
 
@@ -89,11 +88,39 @@ export default function CommunityLoading({
       }
       simulation.draw()
     }
+    // A failed image decode, transient canvas allocation, or frame error
+    // must not strand the active lease on a static illustration forever.
+    const recover = (ticket: number) => {
+      if (!running || disposed || ticket !== run) return
+      cancelAnimationFrame(frame)
+      window.clearTimeout(retry)
+      frame = 0
+      previous = 0
+      simulation = null
+      scene.dataset.animated = 'false'
+      const delay = Math.min(5000, 250 * 2 ** Math.min(failures++, 5))
+      retry = window.setTimeout(() => { retry = 0; void initialize(ticket) }, delay)
+    }
     const advance = (now: number) => {
       if (!running || disposed || !simulation) return
-      simulation.advance(previous ? (now-previous)/1000 : 0)
-      previous = now
-      frame = requestAnimationFrame(advance)
+      try {
+        simulation.advance(previous ? (now-previous)/1000 : 0)
+        previous = now
+        failures = 0
+        frame = requestAnimationFrame(advance)
+      } catch { recover(run) }
+    }
+    const initialize = async (ticket: number) => {
+      try {
+        const sprite = await loadSprite()
+        if (disposed || !running || ticket !== run) return
+        simulation ??= makeBucketSimulation(canvas,sprite)
+        if (!simulation) { recover(ticket); return }
+        resize()
+        scene.dataset.animated = 'true'
+        previous = 0
+        frame = requestAnimationFrame(advance)
+      } catch { recover(ticket) }
     }
 
     const lease: Lease = {
@@ -101,26 +128,16 @@ export default function CommunityLoading({
       start: () => {
         if (disposed || motion.matches || document.hidden) return
         running = true
+        failures = 0
         const ticket = ++run
-        // Defer the physics JS and sprite until a visible loader actually needs
-        // them. On load failure the still illustration remains usable.
-        void Promise.all([loadPhysics(),loadSprite()]).then(([physics,sprite]) => {
-          if (disposed || !running || ticket !== run) return
-          simulation ??= physics.makeBucketSimulation(canvas,sprite)
-          if (!simulation) return
-          resize()
-          scene.dataset.animated = 'true'
-          previous = 0
-          frame = requestAnimationFrame(advance)
-        }).catch(() => {
-          if (ticket === run) scene.dataset.animated = 'false'
-        })
+        void initialize(ticket)
       },
       stop: () => {
         running = false
         run++
         cancelAnimationFrame(frame)
-        frame = 0
+        window.clearTimeout(retry)
+        frame = retry = 0
         previous = 0
         scene.dataset.animated = 'false'
       },
@@ -133,7 +150,18 @@ export default function CommunityLoading({
       else visibleLeases.delete(lease)
       reconcileLeases()
     }
-    const onResize = () => { updateEligibility(); resize() }
+    const onResize = () => { updateEligibility(); try { resize() } catch { recover(run) } }
+    const onContextLost = (event: Event) => { event.preventDefault(); recover(run) }
+    const onContextRestored = () => {
+      simulation = null
+      if (!running || disposed) return
+      window.clearTimeout(retry)
+      cancelAnimationFrame(frame)
+      frame = retry = 0
+      void initialize(++run)
+    }
+    canvas.addEventListener('contextlost', onContextLost)
+    canvas.addEventListener('contextrestored', onContextRestored)
     const intersection = typeof IntersectionObserver === 'undefined' ? null :
       new IntersectionObserver(entries => {
         intersecting = entries.some(e => e.isIntersecting && e.intersectionRatio >= .1)
@@ -155,6 +183,8 @@ export default function CommunityLoading({
       lease.stop()
       intersection?.disconnect()
       observer?.disconnect()
+      canvas.removeEventListener('contextlost', onContextLost)
+      canvas.removeEventListener('contextrestored', onContextRestored)
       window.removeEventListener('resize',onResize)
       document.removeEventListener('visibilitychange',updateEligibility)
       if (typeof motion.removeEventListener === 'function') motion.removeEventListener('change',updateEligibility)

@@ -1,3 +1,4 @@
+import { browserClientKind, communityClientHeaders } from './client-version'
 import { COMMUNITY_REALTIME_TIMEOUT_MS } from './network-policy'
 import { createClient } from '@supabase/supabase-js'
 import { SUPABASE_URL } from './constants'
@@ -20,7 +21,7 @@ if (typeof window !== 'undefined') {
   }
 }
 export const supabase = createClient(supabaseUrl, supabaseKey, {
-  global: { fetch: sharedReads.fetch },
+  global: { fetch: sharedReads.fetch, headers: communityClientHeaders(browserClientKind()) },
   realtime: { timeout: COMMUNITY_REALTIME_TIMEOUT_MS },
   auth: { storageKey: `${AUTH_STORAGE_PREFIX}-auth-token` },
 })
@@ -34,7 +35,7 @@ supabase.rpc = ((...args: Parameters<typeof supabase.rpc>) => {
   if (offlineBridge() && isOfflineConnection()) {
     localTransport ??= createClient(supabaseUrl, supabaseKey, {
       accessToken: async () => null,
-      global: { fetch: offlineFetch },
+      global: { fetch: offlineFetch, headers: communityClientHeaders(browserClientKind()) },
     })
     return localTransport.rpc(...args)
   }

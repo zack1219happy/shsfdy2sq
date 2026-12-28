@@ -1,6 +1,6 @@
 {
   "name": "shsfdy2sq",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
   "description": "上中二旦社区 - 班级知识库",
   "main": "electron/main.js",

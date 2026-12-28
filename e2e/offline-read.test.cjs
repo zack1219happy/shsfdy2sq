@@ -9,6 +9,9 @@ const source=compile('offline.ts');
 const networkPolicy={}; vm.runInNewContext(compile('network-policy.ts'),{exports:networkPolicy});
 const resources={};
 const wikiFrontmatter={}; vm.runInNewContext(compile('wiki-frontmatter.ts'),{exports:wikiFrontmatter});
+const searchableContent={};
+vm.runInNewContext(compile('searchable-content.ts'),{exports:searchableContent,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL});
+const offlineDelta={}; vm.runInNewContext(compile('offline-delta.ts'),{exports:offlineDelta,TextEncoder,crypto:require('node:crypto').webcrypto,btoa});
 const ghostUsers={}; vm.runInNewContext(compile('ghost-users.ts'),{exports:ghostUsers});
 const document={createElement:()=>{let html='';return {set innerHTML(value){html=value},content:{querySelectorAll(selector){const tag=selector.startsWith('img')?'img':'a',attr=tag==='img'?'src':'href',re=new RegExp('<'+tag+'\\b[^>]*\\b'+attr+'="([^"]*)"[^>]*>(?:([^<]*)</'+tag+'>)?','g');return [...html.matchAll(re)].map(m=>({getAttribute:key=>key===attr?m[1]:null,textContent:m[2]||''}))}}}}};
 vm.runInNewContext(compile('offline-resources.ts'),{exports:resources,require:name=>name==='./constants'?{SUPABASE_URL:'https://iiiyoafpzfqxpaqheojg.supabase.co'}:require(name),URL,AbortSignal,fetch,Uint8Array,document});
@@ -16,7 +19,7 @@ const snapshot={version:1,syncedAt:'2026-12-06T00:00:00Z',users:[{id:'u',usernam
 function start(online, network) {
   const exports={};
   const navigator={onLine:online};
-  vm.runInNewContext(source,{exports,require:name=>name==='./network-policy'?networkPolicy:name==='./offline-resources'?resources:name==='./ghost-users'?ghostUsers:name==='./wiki-frontmatter'?wikiFrontmatter:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
+  vm.runInNewContext(source,{exports,require:name=>name==='./network-policy'?networkPolicy:name==='./offline-resources'?resources:name==='./ghost-users'?ghostUsers:name==='./wiki-frontmatter'?wikiFrontmatter:name==='@/lib/searchable-content'?searchableContent:name==='./offline-delta'?offlineDelta:require(name),window:{electronAPI:{offlineRead:async()=>({enabled:true,snapshot})}},navigator,fetch:network,URL,Response,Headers,AbortSignal,console});
   return {exports,navigator};
 }
 function request(api,name,params={}) {return api.offlineFetch('https://example.test/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(params)})}
